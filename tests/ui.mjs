@@ -1,0 +1,49 @@
+import {chromium} from "playwright-core";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+import assert from "node:assert/strict";
+const browser=await chromium.launch({channel:process.env.BROWSER||"chrome",headless:true});
+try{
+  const page=await browser.newPage({viewport:{width:1100,height:930}});
+  page.setDefaultTimeout(3500);
+  const errors=[];
+  page.on("pageerror",e=>{console.error(e);errors.push(e.message);});
+  await page.goto(pathToFileURL(resolve("dist/Daylight.html")).href);
+  const btn=name=>page.getByRole("button",{name,exact:true});
+  const click=name=>btn(name).click();
+  const check=async device=>{
+    await page.selectOption("#device",device);
+    const size=await page.locator(".dh-host").evaluate(e=>[e.clientWidth,e.scrollWidth]);
+    assert.equal(size[0],size[1],device+" layout overflows");
+    await page.locator(".dh-page").screenshot({path:"dist/"+device+".png"});
+  };
+  await page.waitForSelector(".dh-clock");
+  await check("windows");
+  await click("深色");await check("mac");await click("浅色");await check("android");
+  for(const width of [320,360,390,650,651,820,1040]){
+    await page.setViewportSize({width,height:900});
+    await page.selectOption("#device",width<500?"android":"windows");
+    const offsets=await page.evaluate(()=>Array.from(document.querySelectorAll(".dh-host,.dh-card,.dh-heading,.dh-page")).filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className));
+    assert.deepEqual(offsets,[],String(width));
+  }
+  await click("开始专注");await click("暂停");await click("继续");await click("结束并保存");
+  await click("正计时");await click("开始专注");await click("重置计时");await click("放弃计时");
+  assert.equal(await page.locator(".dh-clock").textContent(),"00:00");
+  await click("主页设置");await page.locator('input[type="number"]').first().fill("1");await click("关闭");
+  await click("番茄钟");assert.equal(await page.locator(".dh-clock").textContent(),"01:00");
+  await click("上个月");await click("下个月");await click("今天");
+  await click("添加习惯");await page.getByLabel("习惯名称").fill("散步");await click("保存");
+  await click("看板");await click("散步 移到进行中");await click("散步 移到已完成");
+  await click("周视图");assert.equal(await page.locator(".dh-week .dh-mark[data-stage='2']").count()>0,true);
+  await click("编辑习惯 · 散步");await click("归档");await click("主页设置");await click("恢复 散步");await click("关闭");
+  await page.locator(".dh-weather").click();await click("关闭天气");await click("设置天气");
+  await page.getByLabel("城市名",{exact:true}).fill("南京");await click("搜索");await click("南京 · 示例");
+  assert.match(await page.locator(".dh-weather").textContent(),/南京/);
+  if(process.env.CUPERTINO){
+    await page.addStyleTag({path:process.env.CUPERTINO});
+    await page.addStyleTag({path:"styles.css"});
+    await page.locator(".dh-page").screenshot({path:"dist/theme.png"});
+  }
+  assert.deepEqual(errors,[]);
+  console.log("Passed desktop / phone layout and timer, preferences, habit, board, calendar and weather flows.");
+}finally{await browser.close();}

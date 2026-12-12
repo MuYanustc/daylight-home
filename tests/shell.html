@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Daylight 主页 · 交互预览</title>
+<!--license-->
+<style>
+*{box-sizing:border-box}
+body {margin:0;--font-interface:system-ui,sans-serif;--background-secondary:#f4f5fa;--background-primary:#fff;--text-normal:#232438;--text-muted:#737688;--interactive-accent:#675bd6;--text-on-accent:#fff;
+  font:14px system-ui,sans-serif;background:var(--background-secondary);color:var(--text-normal)}
+body.theme-dark {--background-secondary:#181820;--background-primary:#25252e;--text-normal:#f1f1f9;--text-muted:#b1b0c0;--interactive-accent:#8271ea;color-scheme:dark}
+nav#demo {display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:var(--background-primary);padding:9px 3vw;font-size:12px}
+nav#demo b{font-size:15px}nav#demo small {color:var(--text-muted);font-size:12px;margin-right:auto;}
+#demo button,#demo select,dialog input:not([type=checkbox]),dialog select,dialog .close {
+  border:1px solid #9196a544;border-radius:8px;background:var(--background-secondary);color:inherit;padding:7px 10px;cursor:pointer}
+#preview {margin:auto;max-width:1080px}
+dialog {width:min(420px,94vw);background:var(--background-primary);color:var(--text-normal);padding:22px;border:0;border-radius:18px;box-shadow:0 14px 60px #0002}
+dialog h2 {font-size:18px;margin:4px 0 15px}dialog .close{float:right}dialog::backdrop {background:#1616385e;backdrop-filter:blur(4px)}
+output {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 20px;background:#303047;color:white;border-radius:15px;pointer-events:none}
+#demo [aria-pressed=true]{background:var(--interactive-accent);color:white}
+@media(max-width:570px){nav#demo small{order:3;width:100%}nav#demo b{margin-right:auto}}
+/*styles*/
+</style></head>
+<body class="theme-light">
+<nav id="demo"><b>Daylight</b><small>交互预览 · 示例记录与天气，刷新后重置</small>
+<select aria-label="预览设备" id="device"><option value="windows">Windows</option><option value="mac">macOS</option><option value="android">Android</option></select>
+<button id="dark">深色</button></nav>
+<main id="preview" class="view-content"></main>
+<script>const symbols=/*symbols*/;/*bundle*/</script></body></html>
