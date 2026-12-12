@@ -22,6 +22,7 @@ export default class Daylight extends Plugin {
   views=new Set<Dashboard>();
   private status?:HTMLElement;
   private writes=Promise.resolve();
+  private revision=0;
   private request=0;
   private lastTry=0;
   private today=key();
@@ -34,11 +35,14 @@ export default class Daylight extends Plugin {
   get busy(){return this.timer.start!==null||banked(this.timer)>0;}
   async onload(){
     const saved=await this.loadData();
+    this.disposed=false;
     this.data=saved??initial();
     this.data.settings={...initial().settings,...this.data.settings};
     this.timer=this.app.loadLocalStorage(TIMER)??fresh("focus",this.data.settings);
     if(!this.busy)this.timer=fresh(this.timer.mode,this.data.settings);
     this.weather=this.app.loadLocalStorage(CACHE)??undefined;
+    const city=this.data.settings.city;
+    if(!city||this.weather?.location!==locationKey(city))this.weather=undefined;
     this.registerView(VIEW,leaf=>new HomeView(leaf,this));
     this.addRibbonIcon("house","打开主页",()=>void this.open());
     this.addCommand({id:"open-home",name:"打开主页",callback:()=>void this.open()});
@@ -69,14 +73,17 @@ export default class Daylight extends Plugin {
     await ws.revealLeaf(leaf);
   }
   async onExternalSettingsChange(){
+    const revision=this.revision;
     await this.writes;
     const data=await this.loadData();
+    if(revision!==this.revision || this.disposed)return;
     if(!data?.days||!data?.settings||!Array.isArray(data.habits))return;
     this.data=data;
     if(!this.busy)this.timer=fresh(this.timer.mode,data.settings);
     this.cityChanged();
   }
   save(){
+    this.revision++;
     const snapshot=JSON.parse(JSON.stringify(this.data));
     this.writes=this.writes.then(()=>this.saveData(snapshot)).catch(()=>{
       new Notice("Daylight 未能保存。请检查库的写入权限，再重试。");
@@ -105,8 +112,9 @@ export default class Daylight extends Plugin {
   stop(){
     const before=this.timer;
     this.timer=finish(before,this.data,Date.now());
-    this.persistTimer();
-    if(before.mode!=="break")this.save();
+    this.app.saveLocalStorage(TIMER,this.timer);
+    this.updateStatus();
+    if(before.mode!=="break")this.save();else this.refresh();
     const done=before.mode==="focus"&&banked(before)>=before.limit;
     new Notice(before.mode==="break"?"休息结束，可以开始下一轮了":done?"番茄完成，休息一下吧":"已保存本次专注");
   }
@@ -176,3 +184,4 @@ class Preferences extends PluginSettingTab {
   constructor(app:Daylight["app"],private hostPlugin:Daylight){super(app,hostPlugin);}
   display(){this.containerEl.replaceChildren();settings(this.containerEl,this.hostPlugin);}
 }
+

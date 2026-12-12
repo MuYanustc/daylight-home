@@ -45,7 +45,7 @@ export class Dashboard {
       if(w){
         const [symbol,name]=condition(w);ic=symbol;
         text+=w.current+"° "+name+"  "+w.low+"° / "+w.high+"°"+(p.weatherError?" · 缓存":"");
-      }else text+=p.loading?"更新中…":"重试";
+      }else text+=p.loading?"更新中…":"查询失败";
     }
     const link=btn(details,text,()=>weatherEditor(p),"dh-weather",ic);
     if(w)link.title="Open-Meteo · "+new Date(w.at).toLocaleString();
@@ -139,7 +139,7 @@ export class Dashboard {
   }
   private change(h:Habit,k:string,state:Stage){
     if(k>key())return;
-    mark(this.p.data,k,h.id,state);this.p.save();
+    this.selected=k;mark(this.p.data,k,h.id,state);this.p.save();
   }
   private week(card:HTMLElement,start:string){
     const grid=box(card,"dh-week"),today=key(),data=this.p.data;
@@ -177,3 +177,4 @@ export class Dashboard {
     });
   }
 }
+

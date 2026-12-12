@@ -8,7 +8,7 @@ try{
   page.setDefaultTimeout(3500);
   const errors=[];
   page.on("pageerror",e=>{console.error(e);errors.push(e.message);});
-  await page.goto(pathToFileURL(resolve("dist/Daylight.html")).href);
+  await page.clock.install();await page.goto(pathToFileURL(resolve("dist/Daylight.html")).href);
   const btn=name=>page.getByRole("button",{name,exact:true});
   const click=name=>btn(name).click();
   const check=async device=>{
@@ -31,7 +31,12 @@ try{
   assert.equal(await page.locator(".dh-clock").textContent(),"00:00");
   await click("主页设置");await page.locator('input[type="number"]').first().fill("1");await click("关闭");
   await click("番茄钟");assert.equal(await page.locator(".dh-clock").textContent(),"01:00");
-  await click("上个月");await click("下个月");await click("今天");
+  await click("开始专注");await page.clock.fastForward(62000);
+  assert.equal(await page.locator(".dh-clock").textContent(),"05:00");
+  await click("跳过休息");
+  await click("上个月");await click("下个月");await click("下个月");await click("下个月");
+  assert.equal(await page.locator(".dh-mark:enabled").count(),0);
+  await click("今天");
   await click("添加习惯");await page.getByLabel("习惯名称").fill("散步");await click("保存");
   await click("看板");await click("散步 移到进行中");await click("散步 移到已完成");
   await click("周视图");assert.equal(await page.locator(".dh-week .dh-mark[data-stage='2']").count()>0,true);
@@ -47,3 +52,5 @@ try{
   assert.deepEqual(errors,[]);
   console.log("Passed desktop / phone layout and timer, preferences, habit, board, calendar and weather flows.");
 }finally{await browser.close();}
+
+
