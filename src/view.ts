@@ -22,12 +22,17 @@ import { condition } from "./weather.ts";
 
 const weekdays = "一二三四五六日";
 const md = (k: string) => date(k).getMonth() + 1 + "月" + date(k).getDate() + "日";
+let accessibleId = 0;
 const stages = ["待完成", "进行中", "已完成"];
 export class Dashboard {
   root: HTMLElement;
   p: Daylight;
   selected = key();
   board = false;
+  private rendered = false;
+  private lastMode?: Mode;
+  private lastBoard?: boolean;
+  private marked?: string;
   private clockText?: HTMLElement;
   private ring?: SVGCircleElement;
   constructor(root: HTMLElement, p: Daylight) {
@@ -44,10 +49,16 @@ export class Dashboard {
     const r = this.root;
     const y = r.scrollTop;
     const old = r.ownerDocument.activeElement;
-    const label = old && r.contains(old) ? old.getAttribute("aria-label") : null;
+    const label =
+      old && r.contains(old)
+        ? (old.getAttribute("aria-label") ?? old.getAttribute("data-dh-focus"))
+        : null;
     r.classList.add("dh-host");
     r.replaceChildren();
+    const first = !this.rendered;
+    this.rendered = true;
     const wrap = box(r, "dh-page dh-" + this.p.look);
+    if (first) wrap.classList.add("dh-enter");
     this.hero(wrap);
     const top = box(wrap, "dh-top");
     this.timer(top);
@@ -55,7 +66,7 @@ export class Dashboard {
     this.tracker(wrap);
     if (label)
       Array.from(r.querySelectorAll("button"))
-        .find((b) => b.getAttribute("aria-label") === label)
+        .find((b) => (b.getAttribute("aria-label") ?? b.getAttribute("data-dh-focus")) === label)
         ?.focus({ preventScroll: true });
     r.scrollTop = y;
   }
@@ -121,7 +132,9 @@ export class Dashboard {
         if (mode !== t.mode) p.reset(mode);
       });
       b.setAttribute("aria-pressed", String(mode === t.mode));
+      if (this.lastMode !== t.mode && mode === t.mode) b.classList.add("dh-selected-now");
     }
+    this.lastMode = t.mode;
     const dial = box(card, "dh-dial");
     const ring = svg(dial, "svg", { viewBox: "0 0 200 200", "aria-hidden": "true" });
     const attrs = { cx: 100, cy: 100, r: 93, fill: "none", "stroke-width": 6, pathLength: 100 };
@@ -143,12 +156,13 @@ export class Dashboard {
       class: "dh-ticks",
     });
     this.clockText = box(dial, "dh-clock");
-    const rounds = day(p.data, key()).rounds;
+    const rounds = p.summary(key()).rounds;
     box(
       dial,
       "dh-caption",
       t.mode === "break" ? "放松一下" : t.mode === "free" ? "自由专注" : "第 " + (rounds + 1) + " 个番茄",
     );
+    if (p.journal.failed) box(card, "dh-sync-alert", "计时文件读写异常，正在重试");
     this.paintTime();
     const controls = box(card, "dh-controls");
     const primary = running ? "暂停" : p.busy ? "继续" : t.mode === "break" ? "开始休息" : "开始专注";
@@ -183,7 +197,7 @@ export class Dashboard {
     const count = shift(start, 35) < monthStart(first, 1) ? 42 : 35;
     for (let i = 0; i < count; i++) {
       const k = shift(start, i),
-        entry = day(p.data, k);
+        entry = p.summary(k);
       const b = btn(grid, String(date(k).getDate()), () => this.pick(k), "dh-date");
       b.setAttribute("aria-label", k);
       b.setAttribute("aria-pressed", String(k === selected));
@@ -192,7 +206,7 @@ export class Dashboard {
       if (entry.ms || Object.values(entry.marks).includes(2)) b.classList.add("dh-record");
     }
     const info = box(card, "dh-summary");
-    const entry = day(p.data, selected);
+    const entry = p.summary(selected);
     const completed = this.habits.filter((h) => entry.marks[h.id] === 2).length;
     for (const [ic, text] of [
       ["timer", duration(entry.ms)],
@@ -224,7 +238,9 @@ export class Dashboard {
         this.render();
       });
       b.setAttribute("aria-pressed", String(!!i === this.board));
+      if (this.lastBoard !== this.board && !!i === this.board) b.classList.add("dh-selected-now");
     }
+    this.lastBoard = this.board;
     btn(tools, "添加习惯", () => habitEditor(this.p), "dh-soft dh-square", "plus", true);
     if (!this.habits.length) {
       btn(card, "添加第一个习惯", () => habitEditor(this.p), "dh-empty", "plus");
@@ -241,13 +257,23 @@ export class Dashboard {
       "dh-habit dh-i" + icons.indexOf(h.icon),
       h.icon,
     );
-    b.title = "编辑习惯 · " + h.name;
-    b.setAttribute("aria-label", b.title);
+    // Obsidian turns aria-label into a floating tooltip. Name the button via a
+    // referenced hidden node instead, keeping the next habit unobstructed.
+    const label = "编辑习惯 · " + h.name;
+    b.removeAttribute("aria-label");
+    b.dataset.dhFocus = label;
+    const text = b.ownerDocument.createElement("span");
+    text.hidden = true;
+    text.id = "dh-habit-" + ++accessibleId;
+    text.textContent = label;
+    b.prepend(text);
+    b.setAttribute("aria-labelledby", text.id);
     return b;
   }
   private change(h: Habit, k: string, state: Stage) {
     if (k > key()) return;
     this.selected = k;
+    if (state === 2 && !this.board) this.marked = k + "-" + h.id;
     mark(this.p.data, k, h.id, state);
     this.p.save();
   }
@@ -280,6 +306,10 @@ export class Dashboard {
           stage === 2 ? "check" : stage === 1 ? "minus" : undefined,
           true,
         );
+        if (this.marked === k + "-" + h.id) {
+          b.classList.add("dh-just-marked");
+          this.marked = undefined;
+        }
         b.disabled = k > today;
         b.dataset.stage = String(stage);
         b.setAttribute("aria-pressed", String(stage === 2));

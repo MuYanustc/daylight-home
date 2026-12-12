@@ -8,7 +8,7 @@ function modal(p: Daylight, title: string) {
   const m = new Modal(p.app);
   m.open();
   m.titleEl.textContent = title;
-  m.contentEl.classList.add("dh-options");
+  m.contentEl.classList.add("dh-options", "dh-" + p.look);
   return m;
 }
 export function confirmReset(p: Daylight, yes: () => void) {
@@ -160,7 +160,7 @@ export function preferences(p: Daylight) {
   settings(modal(p, "主页设置").contentEl, p);
 }
 export function settings(root: HTMLElement, p: Daylight) {
-  root.classList.add("dh-options");
+  root.classList.add("dh-options", "dh-" + p.look);
   const s = p.data.settings;
   const row = (text: string) => {
     const r = el(root, "label", "dh-option");
@@ -205,12 +205,38 @@ export function settings(root: HTMLElement, p: Daylight) {
       p.save();
     };
   }
+  box(root, "dh-muted", "单次专注满 10 分钟才计入统计，暂停和休息不计入。");
   if (p.busy) box(root, "dh-muted", "修改时长会在下次计时生效。");
   const city = btn(root, "", () => weatherEditor(p, update), "dh-location", "cloud-sun");
   function update() {
     city.lastElementChild!.textContent = s.city?.name ?? "设置天气城市";
   }
   update();
+  const sync = box(root, "dh-sync");
+  el(sync, "strong", "", "多端计时");
+  box(sync, "dh-muted", "请用坚果云同步库内的 Daylight 文件夹。换设备时，先等待两端同步完成。");
+  const detail = box(sync, "dh-muted");
+  detail.setAttribute("role", "status");
+  const describe = () => {
+    detail.textContent = p.journal.failed
+      ? "计时文件读写失败。已保留本机更改，将自动重试。"
+      : p.journal.pending
+        ? "正在写入本机计时文件…"
+        : p.journal.count
+          ? "本地已读取 " + p.journal.count + " 份计时文件。" + p.journal.lastAction
+          : "首次开始计时后会自动创建文件。";
+  };
+  describe();
+  btn(
+    sync,
+    "重新读取本地计时文件",
+    async () => {
+      await p.journal.reload(true);
+      describe();
+    },
+    "dh-soft",
+    "rotate-ccw",
+  );
   const archived = p.data.habits.filter((h) => h.archived);
   if (archived.length) {
     box(root, "dh-muted", "已归档的习惯");

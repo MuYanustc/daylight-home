@@ -14,13 +14,16 @@ import {
   banked,
   clock,
   elapsed,
-  finish,
+  day,
+  qualifies,
+  MIN_FOCUS_MS,
   fresh,
   initial,
   key,
   pause,
 } from "./model.ts";
 import { type Forecast, forecast, locationKey } from "./weather.ts";
+import { TimerJournal, uid, timerFile, due } from "./journal.ts";
 import { Dashboard } from "./view.ts";
 import { settings, confirmReset } from "./modals.ts";
 
@@ -46,7 +49,38 @@ export default class Daylight extends Plugin {
   weatherError = false;
   loading = false;
   views = new Set<Dashboard>();
+  journal!: TimerJournal;
+  private activeId?: string;
+  private stamp = "";
+  private totals: Data["days"] = {};
   private status?: HTMLElement;
+  private nextScan = 0;
+  private scanRequested = true;
+  private previousJournalError = false;
+  summary(k: string) {
+    const base = day(this.data, k),
+      extra = this.totals[k];
+    return extra
+      ? { marks: base.marks, ms: base.ms + extra.ms, rounds: base.rounds + extra.rounds }
+      : base;
+  }
+  private applyJournal() {
+    if (this.disposed) return;
+    const result = this.journal.snapshot(this.data.settings);
+    const changed = this.stamp !== result.stamp;
+    const totalsChanged = JSON.stringify(result.days) !== JSON.stringify(this.totals);
+    this.totals = result.days;
+    if (changed) {
+      this.stamp = result.stamp;
+      this.timer = result.current;
+      this.activeId = result.active;
+      // Keep the local idle mode across restarts. It only applies to the exact same journal revision.
+      if (this.app.loadLocalStorage(TIMER)?.parts) this.app.saveLocalStorage(TIMER, null);
+      this.updateStatus();
+    }
+    if (changed || totalsChanged || this.previousJournalError !== this.journal.failed) this.refresh();
+    this.previousJournalError = this.journal.failed;
+  }
   private writes = Promise.resolve();
   private revision = 0;
   private request = 0;
@@ -65,15 +99,41 @@ export default class Daylight extends Plugin {
           : "windows";
   }
   get busy() {
-    return this.timer.start !== null || banked(this.timer) > 0;
+    return !!this.activeId || this.timer.start !== null || banked(this.timer) > 0;
   }
   async onload() {
     const saved = await this.loadData();
     this.disposed = false;
     this.data = saved ?? initial();
     this.data.settings = { ...initial().settings, ...this.data.settings };
-    this.timer = this.app.loadLocalStorage(TIMER) ?? fresh("focus", this.data.settings);
+    const stored = this.app.loadLocalStorage(TIMER);
+    this.timer = stored?.parts ? stored : fresh("focus", this.data.settings);
     if (!this.busy) this.timer = fresh(this.timer.mode, this.data.settings);
+    const legacy = this.busy ? this.timer : null;
+    this.journal = new TimerJournal(
+      this.app,
+      () => this.applyJournal(),
+      (message) => new Notice(message),
+    );
+    await this.journal.reload(true);
+    this.applyJournal();
+    if (stored?.stamp === this.stamp && !this.busy) this.timer = fresh(stored.mode, this.data.settings);
+    if (legacy && !this.stamp) this.journal.record(uid(), legacy, "live");
+    const schedule = (path: string) => {
+      if (timerFile(path) || path === "Daylight") {
+        this.nextScan = Date.now() + 200;
+        this.scanRequested = true;
+      }
+    };
+    const vault = this.app.vault;
+    this.registerEvent(vault.on("create", (f) => schedule(f.path)));
+    this.registerEvent(vault.on("modify", (f) => schedule(f.path)));
+    this.registerEvent(
+      vault.on("rename", (f, old) => {
+        schedule(f.path);
+        schedule(old);
+      }),
+    );
     this.weather = this.app.loadLocalStorage(CACHE) ?? undefined;
     const city = this.data.settings.city;
     if (!city || this.weather?.location !== locationKey(city)) this.weather = undefined;
@@ -101,12 +161,16 @@ export default class Daylight extends Plugin {
     });
     this.registerInterval(window.setInterval(() => this.tick(), 1000));
     this.registerDomEvent(document, "visibilitychange", () => {
-      if (!document.hidden) this.tick();
+      if (!document.hidden) {
+        this.nextScan = 0;
+        this.tick();
+      }
     });
     this.tick();
   }
   onunload() {
     this.disposed = true;
+    this.journal?.close();
     this.request++;
   }
   async open() {
@@ -142,7 +206,7 @@ export default class Daylight extends Plugin {
     for (const v of this.views) v.render();
   }
   persistTimer() {
-    this.app.saveLocalStorage(TIMER, this.timer);
+    this.app.saveLocalStorage(TIMER, { mode: this.timer.mode, stamp: this.stamp });
     this.refresh();
     this.updateStatus();
   }
@@ -150,12 +214,17 @@ export default class Daylight extends Plugin {
     if (this.completeIfDue()) return;
     if (this.timer.start === null) this.timer.start = Date.now();
     else pause(this.timer, Date.now());
-    this.persistTimer();
+    this.journal.record(this.activeId ?? uid(), this.timer, "live");
   }
   reset(mode: Mode) {
     const original = this.timer;
     const reset = () => {
       if (original !== this.timer || this.completeIfDue()) return;
+      if (this.activeId) {
+        const t = { ...this.timer, start: null };
+        this.journal.record(this.activeId, t, "discarded", mode);
+        return;
+      }
       this.timer = fresh(mode, this.data.settings);
       this.persistTimer();
     };
@@ -163,28 +232,26 @@ export default class Daylight extends Plugin {
     else reset();
   }
   stop() {
-    const before = this.timer;
-    this.timer = finish(before, this.data, Date.now());
-    this.app.saveLocalStorage(TIMER, this.timer);
-    this.updateStatus();
-    if (before.mode !== "break") this.save();
-    else this.refresh();
-    const done = before.mode === "focus" && banked(before) >= before.limit;
+    if (this.completeIfDue() || !this.activeId) return;
+    const t = this.timer;
+    pause(t, Date.now());
+    this.journal.record(this.activeId, t, "saved");
     new Notice(
-      before.mode === "break"
-        ? "休息结束，可以开始下一轮了"
-        : done
-          ? "番茄完成，休息一下吧"
-          : "已保存本次专注",
+      t.mode === "break" ? "休息结束" : qualifies(t) ? "已保存本次专注" : "本次不足 10 分钟，未计入专注",
     );
   }
   private completeIfDue() {
     const t = this.timer;
-    if (t.start !== null && t.limit && elapsed(t, Date.now()) >= t.limit) {
-      this.stop();
-      return true;
-    }
-    return false;
+    if (!due(t, Date.now())) return false;
+    this.applyJournal();
+    new Notice(
+      t.mode === "break"
+        ? "休息结束，可以开始下一轮了"
+        : t.limit < MIN_FOCUS_MS
+          ? "计时结束，不足 10 分钟，未计入专注"
+          : "番茄完成，休息一下吧",
+    );
+    return true;
   }
   private updateStatus() {
     if (!this.status) return;
@@ -197,6 +264,13 @@ export default class Daylight extends Plugin {
         clock(t.limit ? t.limit - ms : ms, !t.limit);
   }
   private tick() {
+    if (this.disposed) return;
+    if (!document.hidden && Date.now() >= this.nextScan) {
+      const force = this.nextScan === 0 || this.scanRequested;
+      this.nextScan = Date.now() + 15000;
+      this.scanRequested = false;
+      void this.journal.reload(force);
+    }
     this.completeIfDue();
     const now = new Date(),
       k = key(now);

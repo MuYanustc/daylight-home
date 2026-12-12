@@ -82,9 +82,34 @@ try {
   await click("南京 · 示例");
   assert.match(await page.locator(".dh-weather").textContent(), /南京/);
   if (process.env.CUPERTINO) {
+    await page.reload();
+    await page.waitForSelector(".dh-clock");
+    await page.selectOption("#device", "windows");
+    await page.evaluate(() => document.body.classList.add("mod-windows"));
     await page.addStyleTag({ path: process.env.CUPERTINO });
     await page.addStyleTag({ path: "styles.css" });
-    await page.locator(".dh-page").screenshot({ path: "dist/theme.png" });
+    const habit = btn("编辑习惯 · 阅读");
+    assert.equal(await habit.getAttribute("title"), null);
+    assert.equal(await habit.getAttribute("aria-label"), null);
+    await habit.hover();
+    await page.clock.fastForward(1000);
+    await habit.hover();
+    assert(
+      await habit.evaluate(
+        (el) =>
+          Math.abs(
+            el.getBoundingClientRect().width -
+              parseFloat(getComputedStyle(el.parentElement).gridTemplateColumns),
+          ) < 1,
+      ),
+    );
+    await page.locator(".dh-page").screenshot({ path: "dist/theme.png", animations: "disabled" });
+    await page.locator(".dh-habits").screenshot({ path: "dist/hover-light.png", animations: "disabled" });
+    await click("深色");
+    await habit.hover();
+    await page.locator(".dh-habits").screenshot({ path: "dist/hover-dark.png", animations: "disabled" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await habit.evaluate((el) => getComputedStyle(el).transitionDuration), "0s");
   }
   assert.deepEqual(errors, []);
   console.log(

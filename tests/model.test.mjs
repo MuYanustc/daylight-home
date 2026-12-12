@@ -40,19 +40,19 @@ test("cross-midnight sessions split by local day", () => {
   const d = initial();
   const t = fresh("free", d.settings);
   t.start = new Date(2026, 11, 31, 23, 59).getTime();
-  finish(t, d, t.start + 180000);
+  finish(t, d, t.start + 600000);
   assert.equal(d.days["2026-12-31"].ms, 60000);
-  assert.equal(d.days["2027-01-01"].ms, 120000);
+  assert.equal(d.days["2027-01-01"].ms, 540000);
 });
 test("partial work counts, no full pomodoro, discard leaves no record", () => {
   const d = initial();
   const t = fresh("focus", d.settings);
   t.start = 100000;
-  pause(t, 123456);
+  pause(t, 723456);
   assert.deepEqual(d.days, {});
   assert.equal(finish(t, d, 200000).mode, "focus");
   assert.equal(day(d, key(new Date(100000))).rounds, 0);
-  assert.equal(day(d, key(new Date(100000))).ms, 23456);
+  assert.equal(day(d, key(new Date(100000))).ms, 623456);
   assert.equal(clock(1), "00:01");
   assert.equal(clock(3600001, true), "01:00:00");
 });

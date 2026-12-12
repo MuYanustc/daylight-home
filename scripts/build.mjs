@@ -29,3 +29,4 @@ const options = {
 if (process.argv.includes("--watch")) await (await context(options)).watch();
 else await build(options);
 await copyFile("scripts/Install-Windows.cmd", "dist/Install-Windows.cmd");
+await copyFile("scripts/Update-Windows.cmd", "dist/Update-Windows.cmd");

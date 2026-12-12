@@ -47,12 +47,35 @@ export class PluginSettingTab {}
 export class ItemView {
   contentEl = document.querySelector("#preview");
 }
+class MemoryVault {
+  files = new Map<string, string>();
+  on() {}
+  adapter = {
+    exists: async (path: string) => path === "Daylight" || this.files.has(path),
+    list: async () => ({ files: [...this.files.keys()] }),
+    stat: async (path: string) => ({ mtime: 0, size: this.files.get(path)?.length }),
+    read: async (path: string) => this.files.get(path),
+  };
+  getFileByPath(path: string) {
+    return this.files.has(path) ? { path } : null;
+  }
+  async create(path: string, text: string) {
+    this.files.set(path, text);
+  }
+  async process(file: { path: string }, fn: (text: string) => string) {
+    const text = fn(this.files.get(file.path)!);
+    this.files.set(file.path, text);
+    return text;
+  }
+}
 export class Plugin {
   local = new Map();
   factory: any;
   panel: any;
   stored: any;
+  registerEvent() {}
   app = {
+    vault: new MemoryVault(),
     loadLocalStorage: (k: string) => this.local.get(k),
     saveLocalStorage: (k: string, v: any) => this.local.set(k, v),
     workspace: {

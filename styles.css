@@ -37,10 +37,15 @@
   --dh-tree: #242544;
   --dh-sky: linear-gradient(160deg, #212745, #4b4f83 46%, #bd8497 93%);
 }
+.dh-options.dh-windows,
 .dh-page.dh-windows {
-  --dh-radius: 12px;
-  --dh-control: 7px;
-  --dh-shadow: 0 1px 2px #0000000a, 0 0 0 1px var(--dh-line);
+  --dh-radius: var(--radius-xl, 12px);
+  --dh-control: var(--button-radius, 6px);
+  --dh-shadow: 0 0 0 1px var(--dh-line), 0 2px 4px #00000006;
+  --dh-fast: var(--anim-duration-fast, 160ms);
+  --dh-ease: var(--anim-motion-baseline, cubic-bezier(0.32, 0.72, 0, 1));
+  --dh-float: var(--anim-duration-moderate, 320ms);
+  --dh-hover: var(--background-modifier-hover, color-mix(in srgb, var(--dh-ink) 5%, transparent));
   font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 .dh-page.dh-android {
@@ -469,8 +474,10 @@
 }
 .dh-page button.dh-btn.dh-habit {
   justify-self: start;
-  padding: 0;
   max-width: 100%;
+  padding: 3px 10px 3px 4px;
+  height: max(var(--dh-touch), 38px);
+  justify-content: flex-start;
   gap: 10px;
   font-size: 14px;
 }
@@ -616,9 +623,15 @@
 }
 @media (hover: hover) {
   :is(.dh-page, .dh-options)
-    button.dh-btn:not(:disabled):not(.dh-primary):not([aria-pressed="true"]):hover {
-    background: var(--dh-wash);
+    button.dh-btn:not(:disabled, .dh-primary, .dh-habit, .dh-mark, [aria-pressed="true"]):hover {
+    background: var(--dh-hover, var(--dh-wash));
     color: var(--dh-ink);
+  }
+  .dh-page button.dh-btn.dh-habit:not(:disabled):hover {
+    background-color: var(--dh-hover, var(--background-modifier-hover, var(--dh-soft)));
+  }
+  .dh-page button.dh-btn.dh-habit:hover .dh-icon {
+    transform: translateY(-1px);
   }
   .dh-mark:not(:disabled):hover:before {
     border-color: var(--habit);
@@ -754,5 +767,169 @@
   }
   .dh-page .dh-details button.dh-weather {
     font-size: 12px;
+  }
+}
+
+.dh-sync {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dh-line);
+}
+.dh-sync-alert {
+  font-size: 12px;
+  color: var(--text-error, #b64842);
+}
+.dh-week button.dh-btn.dh-habit {
+  width: 100%;
+}
+.dh-habit .dh-icon {
+  transition: transform var(--dh-fast, 160ms) var(--dh-ease, ease);
+}
+.dh-habit span[hidden] {
+  display: none;
+}
+.dh-mark::before {
+  box-sizing: border-box;
+  transition:
+    background-color var(--dh-fast, 160ms),
+    border-color var(--dh-fast, 160ms),
+    transform var(--dh-fast, 160ms);
+}
+.dh-page .dh-week button.dh-mark:active::before {
+  transform: scale(0.9);
+}
+.dh-page .dh-progress {
+  transition: stroke-dasharray 0.36s linear;
+}
+.dh-windows .dh-habit .dh-icon,
+.dh-windows .dh-mark::before {
+  border-radius: var(--radius-m, 6px);
+}
+.dh-windows .dh-week .dh-mark::before {
+  width: 21px;
+  height: 21px;
+}
+.dh-windows .dh-segment {
+  border-radius: var(--radius-l, 8px);
+  background: var(--dh-soft);
+  gap: 2px;
+}
+.dh-windows .dh-segment button.dh-btn {
+  position: relative;
+}
+.dh-windows .dh-segment button[aria-pressed="true"] {
+  box-shadow: var(--input-shadow, 0 1px 3px #0001);
+  background: var(--interactive-normal, var(--dh-card));
+}
+.dh-windows .dh-segment button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 3px;
+  border-radius: 4px;
+  background: var(--dh-accent);
+}
+.dh-windows .dh-controls button.dh-primary {
+  box-shadow: inset 0 -1px 0 #0002;
+}
+.dh-windows .dh-controls button.dh-soft {
+  background: var(--interactive-normal, var(--dh-soft));
+  box-shadow: var(--input-shadow, 0 0 0 1px var(--dh-line));
+}
+.dh-windows button.dh-btn {
+  transition:
+    background-color var(--dh-fast) var(--dh-ease),
+    color var(--dh-fast),
+    box-shadow var(--dh-fast),
+    transform var(--dh-fast) var(--dh-ease);
+}
+.dh-windows button.dh-btn:not(:disabled, .dh-mark):active {
+  transform: translateY(1px);
+  box-shadow: var(--input-shadow-active, none);
+}
+.dh-windows .dh-week button.dh-btn.dh-mark:hover,
+.dh-windows .dh-week button.dh-btn.dh-mark:active {
+  background: transparent;
+  box-shadow: none;
+}
+.dh-windows .dh-heading h2 {
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-weight: 600;
+}
+@keyframes dh-fluent-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes dh-select {
+  from {
+    transform: scaleX(0.3);
+    opacity: 0.3;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes dh-tick {
+  from {
+    transform: scale(0.72);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .modal-content.dh-options.dh-windows,
+  body:not(.reduce-motion) .dh-windows.dh-enter > * {
+    animation: dh-fluent-in var(--dh-float) var(--dh-ease) both;
+  }
+  body:not(.reduce-motion) .dh-windows.dh-enter > .dh-top {
+    animation-delay: 35ms;
+  }
+  body:not(.reduce-motion) .dh-windows.dh-enter > .dh-habits {
+    animation-delay: 65ms;
+  }
+  body:not(.reduce-motion) .dh-windows .dh-selected-now::after {
+    animation: dh-select var(--dh-float) var(--dh-ease);
+  }
+  body:not(.reduce-motion) .dh-page .dh-just-marked .dh-icon {
+    animation: dh-tick var(--dh-fast, 160ms) var(--dh-ease, ease-out);
+  }
+}
+@container daylight (max-width:650px) {
+  .dh-week button.dh-btn.dh-habit {
+    padding: 2px 3px;
+  }
+  .dh-windows .dh-week .dh-mark::before {
+    width: min(85%, 21px);
+    height: auto;
+  }
+}
+body.reduce-motion .dh-options *,
+body.reduce-motion .dh-page *,
+body.reduce-motion .dh-page *::before,
+body.reduce-motion .dh-page *::after {
+  transition: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dh-page *,
+  .dh-page *::before,
+  .dh-page *::after,
+  .dh-options * {
+    transition: none !important;
+    animation: none !important;
   }
 }

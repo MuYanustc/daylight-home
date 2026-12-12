@@ -116,9 +116,13 @@ export function pause(t: Timer, now: number) {
   }
   t.start = null;
 }
+export const MIN_FOCUS_MS = 10 * 60_000;
+export function qualifies(t: Timer) {
+  return t.mode !== "break" && banked(t) >= MIN_FOCUS_MS;
+}
 export function finish(t: Timer, data: Data, now: number) {
   pause(t, now);
-  if (t.mode !== "break") {
+  if (qualifies(t)) {
     for (const [k, ms] of Object.entries(t.parts)) {
       const entry = day(data, k);
       entry.ms += ms;
@@ -126,7 +130,7 @@ export function finish(t: Timer, data: Data, now: number) {
     }
   }
   const complete = t.limit > 0 && banked(t) >= t.limit;
-  if (complete && t.mode === "focus") {
+  if (complete && qualifies(t)) {
     const k = Object.keys(t.parts).sort().pop()!;
     data.days[k].rounds++;
   }

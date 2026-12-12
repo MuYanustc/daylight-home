@@ -18,7 +18,7 @@ for %%F in (manifest.json main.js styles.css) do if not exist "%SRC%\%%F" (
 )
 if exist "%DEST%\manifest.json" (
   echo Daylight is already installed. No files were changed.
-  echo To update, back up the folder, then copy the three plugin files manually.
+  echo To update, close Obsidian and drag the vault onto Update-Windows.cmd.
   goto :end
 )
 if exist "%DEST%\" (
