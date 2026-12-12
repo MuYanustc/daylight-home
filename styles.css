@@ -716,7 +716,7 @@
     font-size: 11px;
   }
   .dh-board {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .dh-tools {
     gap: 6px;

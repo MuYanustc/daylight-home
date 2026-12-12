@@ -1,7 +1,7 @@
 {
   "id": "daylight-home",
   "name": "Daylight 主页",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.8.7",
   "description": "在主页管理番茄钟、专注计时和习惯看板，按日历回顾每天的记录，查看城市天气。",
   "author": "Muyan",
