@@ -1,0 +1,114 @@
+name: Daylight release
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+    # GitHub evaluates path filters only for branch pushes. On main this
+    # exercises the workflow against the current public release, read-only.
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/check-release.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daylight-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref_type == 'branch' || (github.event.created && !github.event.deleted && !github.event.forced)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.revision.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record checked-out commit
+        id: revision
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Check the BRAT files and versions
+        run: |
+          version=$(node -p 'require("./manifest.json").version')
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
+          node scripts/check-release.mjs "$version"
+      - run: npm test
+      - run: npm run test:ui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: daylight-plugin
+          path: |
+            dist/daylight-home/main.js
+            dist/daylight-home/manifest.json
+            dist/daylight-home/styles.css
+          if-no-files-found: error
+          retention-days: 1
+
+  check-cli:
+    if: github.ref_type == 'branch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: daylight-plugin
+          path: plugin
+      - name: Read the latest release without publishing
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          echo "Checking published release $tag"
+          gh release download "$tag" -p main.js -p manifest.json -p styles.css -D published
+          test "$(jq -r .version published/manifest.json)" = "$tag"
+          for file in main.js manifest.json styles.css; do
+            test -s "published/$file"
+            if [[ "$(jq -r .version plugin/manifest.json)" == "$tag" ]]; then
+              cmp "plugin/$file" "published/$file"
+            fi
+          done
+
+  publish:
+    if: github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: daylight-plugin
+          path: plugin
+      - name: Publish three standalone BRAT assets and verify every byte
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          test "$(jq -r .version plugin/manifest.json)" = "$tag"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$BUILD_COMMIT"
+          if ! gh release view "$tag" --json tagName >/dev/null; then
+            gh release create "$tag" --verify-tag --title "Daylight $tag" \
+              --notes "在 Obsidian 的 BRAT 设置中添加 $GH_REPO，选择最新版本。手动升级时请保留 data.json 和 Daylight/ 历史目录。" \
+              --generate-notes plugin/main.js plugin/manifest.json plugin/styles.css
+          fi
+          gh release view "$tag" --json isDraft,isPrerelease | jq -e '(.isDraft == false) and (.isPrerelease == false)'
+          gh release download "$tag" -p main.js -p manifest.json -p styles.css -D published
+          for file in main.js manifest.json styles.css; do
+            cmp "plugin/$file" "published/$file"
+          done

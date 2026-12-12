@@ -4,6 +4,8 @@
 
 ## 安装
 
+推荐在 Obsidian 的第三方插件市场安装并启用 BRAT，在 BRAT 设置里选择「添加 Beta 插件」，输入 `MuYanustc/daylight-home`，选择「最新版本」后添加，再启用「Daylight 主页」。Android、Windows 和 macOS 都可以使用这种方式。
+
 - Windows 下完整解压安装包，将你的 Obsidian 库文件夹拖到同级的 `Install-Windows.cmd` 上。脚本只向新目录复制三个运行文件，不会修改启用列表。目标已有同名目录时会停止。
 - 手动安装或在 macOS、Android 使用时，把包含 `manifest.json`、`main.js`、`styles.css` 的整个 `daylight-home` 文件夹放到目标库的 `.obsidian/plugins/` 下。确认没有多套一层目录。macOS 可用 Command + Shift + . 显示隐藏文件，Android 需使用可访问该库、能显示隐藏目录的文件管理器。
 - 重启 Obsidian，在「设置 → 第三方插件」中启用「Daylight 主页」。首页默认随库打开，其他笔记标签保留。Windows 用 Ctrl + P，macOS 用 Command + P，在命令面板搜索「Daylight」即可找到「打开主页」「打开统计看板」「开始或暂停计时」「结束并保存专注」。
@@ -59,6 +61,21 @@ npm run test:ui
 - src/model.ts 实现日期、阶段、连续天数和按日计时。src/weather.ts 处理地名搜索与天气响应。
 - src/view.ts、src/dom.ts、src/modals.ts 与 styles.css 负责布局、图形、交互和设置。
 - dist/daylight-home 内的三个文件是正式插件。dist 下其他文件和 tests 下的模拟宿主不部署到笔记库。
+
+## 通过 GitHub CLI 发布
+
+仓库通过 GitHub Actions 调用 `gh`。先在同一个提交里更新 manifest.json、package.json 和 package-lock.json 中的版本，运行上面的构建和测试。确认准备好公开版本后，在该提交上执行以下命令。
+
+```sh
+node scripts/check-release.mjs X.Y.Z
+git push origin main
+git tag -a X.Y.Z -m "Daylight X.Y.Z"
+git push origin refs/tags/X.Y.Z
+```
+
+请将 X.Y.Z 全部替换成新的纯数字版本号。推送新版本标签会触发构建、版本校验、单元和界面测试，成功后创建正式 Release，单独上传 main.js、manifest.json、styles.css，再下载逐字节核对。已有版本不会被覆盖。普通分支提交不发布，修改发布流程时 main 会运行只读检查。
+
+运行记录见 [Actions](https://github.com/MuYanustc/daylight-home/actions/workflows/release.yml)。工作流使用 GitHub 提供的临时令牌，无需在本机保存个人令牌。
 
 ## 开发参考
 
