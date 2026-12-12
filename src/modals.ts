@@ -26,6 +26,47 @@ export function confirmReset(p: Daylight, yes: () => void) {
     "dh-danger",
   );
 }
+function confirmHabitDeletion(p: Daylight, habit: Habit, after: () => void) {
+  const current = () => p.data.habits.find((h) => h.id === habit.id);
+  const h = current();
+  if (!h) {
+    new Notice("这个习惯已被删除。");
+    after();
+    return;
+  }
+  const m = modal(p, "永久删除习惯？");
+  const completedDays = () => Object.values(p.data.days).filter((d) => d.marks[habit.id] === 2).length;
+  const count = completedDays();
+  box(m.contentEl, "dh-delete-name", "「" + h.name + "」" + (h.archived ? "（已归档）" : ""));
+  box(
+    m.contentEl,
+    "dh-muted",
+    "将删除这个习惯和全部打卡记录（已完成 " + count + " 天）。同步后其他设备也会删除，无法撤销。",
+  );
+  if (!h.archived) box(m.contentEl, "dh-muted", "想保留历史记录，可以取消后选择归档。");
+  const actions = box(m.contentEl, "dh-actions");
+  const cancel = btn(actions, "取消", () => m.close());
+  btn(
+    actions,
+    "确认永久删除",
+    () => {
+      const latest = current();
+      if (
+        latest &&
+        (latest.name !== h.name || !!latest.archived !== !!h.archived || completedDays() !== count)
+      ) {
+        m.close();
+        new Notice("习惯已在其他设备更新，请重新确认。");
+        return;
+      }
+      if (latest) p.history.deleteHabit(h.id);
+      m.close();
+      after();
+    },
+    "dh-danger dh-soft",
+  );
+  cancel.focus();
+}
 export function habitEditor(p: Daylight, h?: Habit) {
   const m = modal(p, h ? "编辑习惯" : "添加习惯"),
     root = m.contentEl;
@@ -63,7 +104,7 @@ export function habitEditor(p: Daylight, h?: Habit) {
         p.history.edit({ ...h, archived: true });
         m.close();
       },
-      "dh-danger",
+      "dh-soft",
     );
   const save = () => {
     const name = field.value.trim();
@@ -71,7 +112,7 @@ export function habitEditor(p: Daylight, h?: Habit) {
       field.focus();
       return;
     }
-    if (p.data.habits.some((x) => !x.archived && x !== h && x.name === name)) {
+    if (p.data.habits.some((x) => !x.archived && x.id !== h?.id && x.name === name)) {
       new Notice("已有同名习惯");
       return;
     }
@@ -86,6 +127,10 @@ export function habitEditor(p: Daylight, h?: Habit) {
   };
   btn(actions, "取消", () => m.close());
   btn(actions, "保存", save, "dh-primary");
+  if (h) {
+    const danger = box(root, "dh-delete-row");
+    btn(danger, "永久删除", () => confirmHabitDeletion(p, h, () => m.close()), "dh-danger", "trash-2");
+  }
   field.onkeydown = (e) => {
     if (!e.isComposing && e.key === "Enter") save();
   };
@@ -262,17 +307,30 @@ export function settings(root: HTMLElement, p: Daylight) {
   const archived = p.data.habits.filter((h) => h.archived);
   if (archived.length) {
     box(root, "dh-muted", "已归档的习惯");
-    for (const h of archived)
+    const redraw = () => {
+      root.replaceChildren();
+      settings(root, p);
+    };
+    for (const h of archived) {
+      const actions = box(root, "dh-archived");
       btn(
-        root,
+        actions,
         "恢复 " + h.name,
         () => {
           p.history.edit({ ...h, archived: false });
-          root.replaceChildren();
-          settings(root, p);
+          redraw();
         },
         "dh-location",
         "archive-restore",
       );
+      btn(
+        actions,
+        "永久删除 " + h.name,
+        () => confirmHabitDeletion(p, h, redraw),
+        "dh-square dh-danger",
+        "trash-2",
+        true,
+      );
+    }
   }
 }

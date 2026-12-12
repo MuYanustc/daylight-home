@@ -564,7 +564,31 @@
   outline: 2px solid var(--habit);
   outline-offset: 1px;
 }
-.dh-options button.dh-btn.dh-danger {
+.dh-options .dh-delete-row {
+  border-top: 1px solid var(--dh-line);
+  padding-top: 10px;
+}
+.dh-options .dh-archived {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dh-options .dh-archived .dh-location {
+  flex: 1;
+  justify-content: flex-start;
+}
+.dh-options .dh-delete-name,
+.dh-options .dh-archived .dh-location span {
+  overflow-wrap: anywhere;
+}
+.dh-options .dh-delete-name {
+  font-weight: 600;
+}
+.dh-options .dh-actions {
+  flex-wrap: wrap;
+}
+.dh-options button.dh-btn.dh-danger,
+.dh-options button.dh-btn.dh-danger:hover {
   color: var(--text-error, #c33);
 }
 .dh-options button.dh-btn.dh-location,

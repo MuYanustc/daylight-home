@@ -42,6 +42,18 @@ try {
       .screenshot({ path: "dist/phone-" + width + ".png", animations: "disabled" });
     await tap("周视图");
     await noScroll();
+    const longName = "晨间散步与每日阅读·很长的习惯名称测试";
+    await tap("编辑习惯 · " + longName);
+    await noScroll();
+    await tap("归档");
+    await tap("主页设置");
+    await noScroll();
+    await tap("永久删除 " + longName);
+    await noScroll();
+    assert.match(await p.locator("dialog").last().textContent(), /已归档/);
+    await tap("确认永久删除");
+    assert.equal(await p.locator(".dh-archived").count(), 0);
+    await tap("关闭");
     await tap("开始专注");
     await p.clock.fastForward(20000);
     await tap("暂停");

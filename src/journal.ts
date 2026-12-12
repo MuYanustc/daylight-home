@@ -36,6 +36,8 @@ interface Local {
   writer: string;
   pending: Item[];
   migrated?: boolean;
+  deletedHabits?: string[];
+  publishDeletion?: boolean;
 }
 const fileName = (writer: string) => DIR + "/history-" + writer + ".json";
 const validDay = (v: string) =>
@@ -87,17 +89,25 @@ function valid(e: Item, writer: string) {
       return false;
   }
 }
-function decode(raw: string, path: string): Item[] {
+function validDeletions(ids: unknown): ids is string[] {
+  return Array.isArray(ids) && ids.every(validHabit);
+}
+function removed(e: Event, deleted: Set<string>) {
+  return e.kind === "habit" ? deleted.has(e.habit.id) : e.kind === "mark" && deleted.has(e.id);
+}
+// Optional metadata keeps version 2 records readable by older releases.
+function decode(raw: string, path: string): { records: Item[]; deletedHabits: string[] } {
   const j = JSON.parse(raw);
   if (
     j?.version !== 2 ||
     !ID.test(j.writer) ||
     fileName(j.writer) !== path ||
+    (j.deletedHabits !== undefined && !validDeletions(j.deletedHabits)) ||
     !Array.isArray(j.records) ||
     !j.records.every((r: Item) => valid(r, j.writer))
   )
     throw Error("Invalid history");
-  return j.records;
+  return { records: j.records, deletedHabits: j.deletedHabits ?? [] };
 }
 function identity(e: Item) {
   switch (e.kind) {
@@ -132,6 +142,9 @@ export class History {
   private changed: () => void;
   private warning: (message: string) => void;
   private local: Local;
+  // Deletion always wins over a stale edit, even with a newer timestamp.
+  private deleted: Set<string>;
+  private writtenDeletes = new Set<string>();
   private files = new Map<string, Item[]>();
   private old = new Map<string, Frame[]>();
   private seen = new Map<string, string>();
@@ -141,7 +154,11 @@ export class History {
   private warned = false;
   private unreadable = false;
   get pending() {
-    return this.local.pending.length > 0;
+    // A device that only reads history should not create a journal on sync.
+    const ownJournal = this.local.publishDeletion || this.files.has(fileName(this.local.writer));
+    return (
+      this.local.pending.length > 0 || (ownJournal && this.deleted.size !== this.writtenDeletes.size)
+    );
   }
   get failed() {
     return this.warned;
@@ -156,7 +173,19 @@ export class History {
     this.local = app.loadLocalStorage(CACHE) ?? { writer: uid(), pending: [] };
     if (!ID.test(this.local.writer) || !Array.isArray(this.local.pending))
       throw Error("Invalid local history");
+    if (!validDeletions(this.local.deletedHabits ?? [])) throw Error("Invalid deleted habits");
+    this.deleted = new Set(this.local.deletedHabits);
     this.lastAt = this.local.pending.reduce((n, e) => Math.max(n, e.at), 0);
+  }
+  private rememberDeletes(ids: string[], publish = false) {
+    const before = this.deleted.size;
+    for (const id of ids) this.deleted.add(id);
+    if (before === this.deleted.size) return false;
+    if (publish) this.local.publishDeletion = true;
+    this.local.deletedHabits = [...this.deleted];
+    this.local.pending = this.local.pending.filter((e) => !removed(e, this.deleted));
+    this.persist();
+    return true;
   }
   private persist() {
     this.app.saveLocalStorage(CACHE, this.local);
@@ -174,7 +203,9 @@ export class History {
       for (const [id, stage] of Object.entries(d.marks)) seed.push({ kind: "mark", day, id, stage });
     }
     this.local.migrated = true;
-    const safe = seed.filter((e) => valid({ ...e, writer: this.local.writer, at: 1 }, this.local.writer));
+    const safe = seed.filter((e) =>
+      valid({ ...e, writer: this.local.writer, at: 1 }, this.local.writer),
+    );
     if (safe.length !== seed.length)
       this.warning("部分旧数据格式异常，已跳过。原始数据仍保留在插件目录。");
     if (safe.length) this.add(safe, true);
@@ -185,6 +216,7 @@ export class History {
     const data = initial();
     data.settings = settings;
     const habits = new Map(data.habits.map((h) => [h.id, h]));
+    for (const id of this.deleted) habits.delete(id);
     const legacy = [...this.old.values()].flat();
     if (legacy.length) data.days = project(legacy, settings, Date.now());
     const add = (d: string, ms: number, rounds: number) => {
@@ -194,6 +226,7 @@ export class History {
     };
     for (const e of entries) {
       this.lastAt = Math.max(this.lastAt, e.at);
+      if (removed(e, this.deleted)) continue;
       switch (e.kind) {
         case "focus": {
           const last = Object.keys(e.parts).sort().pop();
@@ -222,6 +255,12 @@ export class History {
       { kind: "focus", id, parts: { ...t.parts }, round: t.mode === "focus" && banked(t) >= t.limit },
     ]);
   }
+  deleteHabit(id: string) {
+    if (!validHabit(id)) throw Error("Invalid habit ID");
+    if (!this.rememberDeletes([id], true)) return;
+    this.changed();
+    void this.queue(false, false);
+  }
   edit(h: Habit) {
     this.add([
       { kind: "habit", habit: { id: h.id, name: h.name, icon: h.icon, archived: !!h.archived } },
@@ -237,7 +276,8 @@ export class History {
       at: seed ? 1 : (this.lastAt = Math.max(this.lastAt + 1, Date.now())),
     }));
     if (!batch.every((e) => valid(e, this.local.writer))) throw Error("Invalid history entry");
-    this.local.pending = winners([...this.local.pending, ...batch]);
+    const kept = batch.filter((e) => !removed(e, this.deleted));
+    this.local.pending = winners([...this.local.pending, ...kept]);
     this.persist();
     this.changed();
     void this.queue(false, false);
@@ -287,7 +327,13 @@ export class History {
           changed = true;
           continue;
         }
-        const records = decode(content, path);
+        const { records, deletedHabits } = decode(content, path);
+        if (this.rememberDeletes(deletedHabits)) changed = true;
+        if (path === fileName(this.local.writer)) {
+          this.writtenDeletes = new Set(deletedHabits);
+          // An old client may have put marks back in this device's journal.
+          if (records.some((e) => removed(e, this.deleted))) this.writtenDeletes.clear();
+        }
         // Sync can temporarily deliver an older revision of a file.
         const prev = this.files.get(path) ?? [];
         const merged = winners([...prev, ...records]);
@@ -323,19 +369,30 @@ export class History {
     }
     const encode = (old: Item[]) =>
       JSON.stringify({
+        deletedHabits: this.deleted.size ? [...this.deleted] : undefined,
         version: 2,
         writer,
-        records: winners([...(this.files.get(path) ?? []), ...old, ...batch]),
+        records: winners([...(this.files.get(path) ?? []), ...old, ...batch]).filter(
+          (e) => !removed(e, this.deleted),
+        ),
       });
     const file = vault.getFileByPath(path);
     let raw: string;
-    if (file) raw = await vault.process(file, (existing) => encode(decode(existing, path)));
+    if (file)
+      raw = await vault.process(file, (existing) => {
+        const { records, deletedHabits } = decode(existing, path);
+        this.rememberDeletes(deletedHabits);
+        return encode(records);
+      });
     else {
       if (await vault.adapter.exists(path)) throw Error("Waiting for vault index");
       raw = encode([]);
       await vault.create(path, raw);
     }
-    this.files.set(path, decode(raw, path));
+    const saved = decode(raw, path);
+    this.writtenDeletes = new Set(saved.deletedHabits);
+    this.files.set(path, saved.records);
+    if (this.deleted.size === this.writtenDeletes.size) delete this.local.publishDeletion;
     this.local.pending = this.local.pending.filter((r) => !batch.includes(r));
     this.persist();
     return true;

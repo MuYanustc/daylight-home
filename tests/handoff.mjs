@@ -126,6 +126,36 @@ try {
   await click(phone, "散步 2025-01-03 已完成");
   await sync(phone, desktop);
   assert.match(await desktop.locator(".dh-stat-row").last().textContent(), /散步.*0 天/);
+  await click(phone, "散步 2025-01-03 待完成");
+  await sync(phone, desktop);
+  assert.match(await desktop.locator(".dh-stat-row").last().textContent(), /散步.*1 天/);
+  await desktop.getByLabel("热力图指标").selectOption({ label: "散步" });
+  await click(phone, "编辑习惯 · 散步");
+  await click(phone, "永久删除");
+  const confirm = phone.locator("dialog").last();
+  assert.match(await confirm.textContent(), /散步.*已完成 1 天/);
+  assert.equal(await phone.evaluate(() => document.activeElement?.textContent), "取消");
+  const beforeCancel = await files(phone);
+  await confirm.getByRole("button", { name: "取消", exact: true }).click();
+  assert.deepEqual(await files(phone), beforeCancel);
+  await click(phone, "永久删除");
+  await click(phone, "确认永久删除");
+  assert.equal(await phone.locator(".dh-habit").filter({ hasText: "散步" }).count(), 0);
+  await sync(phone, desktop);
+  assert.equal(await desktop.locator(".dh-stat-row").filter({ hasText: "散步" }).count(), 0);
+  assert.equal(await desktop.getByLabel("热力图指标").inputValue(), "focus");
+  assert.match(await desktop.locator(".dh-all").textContent(), /35 分钟/);
+  await click(desktop, "周视图");
+  await click(desktop, "添加习惯");
+  await desktop.getByLabel("习惯名称").fill("散步");
+  await click(desktop, "保存");
+  await sync(desktop, phone);
+  for (const p of devices) {
+    assert(await p.getByRole("button", { name: "散步 2025-01-03 待完成", exact: true }).isVisible());
+  }
+  console.log(
+    "Delete confirmation, cancel, sync, chart fallback and independent same-name recreation passed.",
+  );
   for (const p of devices) {
     const row = p.locator('[data-type="file-explorer"] .nav-folder').first();
     assert.equal(await row.isVisible(), false);
