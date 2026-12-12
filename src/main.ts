@@ -11,6 +11,7 @@ import {
   type Data,
   type Mode,
   type Timer,
+  type Todo,
   banked,
   clock,
   elapsed,
@@ -26,7 +27,9 @@ import {
 import { type Forecast, forecast, locationKey } from "./weather.ts";
 import { History, uid, historyFile } from "./journal.ts";
 import { Dashboard } from "./view.ts";
-import { settings, confirmReset } from "./modals.ts";
+import { Alerts } from "./alerts.ts";
+import { quickMemo } from "./memos.ts";
+import { settings, confirmReset, confirmSwitch } from "./modals.ts";
 
 const VIEW = "daylight-home",
   TIMER = VIEW + "-timer",
@@ -51,9 +54,32 @@ export default class Daylight extends Plugin {
   loading = false;
   views = new Set<Dashboard>();
   history!: History;
+  alerts!: Alerts;
+  private loadingReminders = false;
   private activeId?: string;
   private status?: HTMLElement;
   private nextScan = Infinity;
+  private forceScan = false;
+  private fullReaders = 0;
+  updateRange() {
+    if (this.disposed) return Promise.resolve();
+    const views = [...this.views];
+    return this.history.setRange(
+      this.fullReaders || views.some((v) => v.board) ? null : views.flatMap((v) => v.calendar.range()),
+    );
+  }
+  async fullHistory() {
+    this.fullReaders++;
+    await this.updateRange();
+    let released = false;
+    return () => {
+      if (!released) {
+        released = true;
+        this.fullReaders--;
+        void this.updateRange();
+      }
+    };
+  }
   private original?: Data;
   summary(k: string) {
     return day(this.data, k);
@@ -73,6 +99,10 @@ export default class Daylight extends Plugin {
   private applyHistory() {
     if (this.disposed) return;
     this.data = this.history.snapshot(this.data.settings);
+    if (this.timer.taskId && (!this.busy || this.timer.mode === "break") && !this.target) {
+      this.timer.taskId = undefined;
+      this.storeTimer();
+    }
     this.refresh();
   }
   private writes = Promise.resolve();
@@ -98,6 +128,7 @@ export default class Daylight extends Plugin {
   async onload() {
     const saved: Data | null = await this.loadData();
     this.disposed = false;
+    this.alerts = new Alerts(this);
     this.original = saved ?? initial();
     this.data = initial();
     this.data.settings = { ...initial().settings, ...saved?.settings };
@@ -106,17 +137,20 @@ export default class Daylight extends Plugin {
     if (this.timer.start !== null || banked(this.timer) > 0 || stored?.session)
       this.activeId = stored?.session ?? uid();
     if (this.activeId) this.persistTimer();
-    else this.timer = fresh(this.timer.mode, this.data.settings);
+    else this.timer = { ...fresh(this.timer.mode, this.data.settings), taskId: stored?.taskId };
     this.history = new History(
       this.app,
       () => this.applyHistory(),
       (msg) => new Notice(msg),
     );
-    await this.history.reload(true);
+    await this.updateRange();
     this.history.migrate(this.original);
     this.applyHistory();
     const schedule = (path: string) => {
-      if (historyFile(path) || path === "Daylight") this.nextScan = Date.now() + 450;
+      if (historyFile(path) || path === "Daylight") {
+        this.history.invalidate(path);
+        this.nextScan = Date.now() + 450;
+      }
     };
     const vault = this.app.vault;
     this.registerEvent(vault.on("create", (f) => schedule(f.path)));
@@ -132,6 +166,7 @@ export default class Daylight extends Plugin {
     if (!city || this.weather?.location !== locationKey(city)) this.weather = undefined;
     this.registerView(VIEW, (leaf) => new HomeView(leaf, this));
     this.addRibbonIcon("house", "打开主页", () => void this.open());
+    this.addCommand({ id: "quick-memo", name: "灵感速记", callback: () => void quickMemo(this) });
     this.addCommand({ id: "open-home", name: "打开主页", callback: () => void this.open() });
     this.addCommand({ id: "show-stats", name: "打开统计看板", callback: () => void this.open(true) });
     this.addCommand({ id: "toggle-clock", name: "开始或暂停计时", callback: () => this.toggle() });
@@ -158,6 +193,7 @@ export default class Daylight extends Plugin {
     this.registerInterval(window.setInterval(() => this.tick(), 1000));
     this.registerDomEvent(document, "visibilitychange", () => {
       if (!document.hidden) {
+        this.forceScan = true;
         this.nextScan = 0;
         this.tick();
       }
@@ -168,6 +204,7 @@ export default class Daylight extends Plugin {
     this.disposed = true;
     this.updateExplorer();
     this.history?.close();
+    this.alerts?.dispose();
     this.request++;
   }
   async open(report = false) {
@@ -189,7 +226,7 @@ export default class Daylight extends Plugin {
     this.original = data;
     this.data.settings = { ...initial().settings, ...data.settings };
     this.updateExplorer();
-    if (!this.busy) this.timer = fresh(this.timer.mode, data.settings);
+    if (!this.busy) this.timer = { ...fresh(this.timer.mode, data.settings), taskId: this.timer.taskId };
     this.cityChanged();
   }
   save() {
@@ -203,15 +240,65 @@ export default class Daylight extends Plugin {
     this.refresh();
   }
   refresh() {
+    this.alerts?.updateLook();
     for (const v of this.views) v.render();
   }
-  persistTimer() {
+  private storeTimer() {
     this.app.saveLocalStorage(TIMER, { ...this.timer, session: this.activeId });
+  }
+  get target() {
+    return this.data.todos.find((i) => i.id === this.timer.taskId && !i.completed);
+  }
+  async showTodos(id: string) {
+    await this.open();
+    for (const v of this.views) {
+      const node = v.root.querySelector<HTMLElement>('.dh-task[data-id="' + id + '"]');
+      node?.scrollIntoView({ block: "center" });
+      node?.querySelector<HTMLButtonElement>(".dh-task-text")?.focus({ preventScroll: true });
+    }
+  }
+  toggleTodo(item: Todo) {
+    const commit = () => {
+      const current = this.data.todos.find((i) => i.id === item.id);
+      if (!current || current.completed !== item.completed) return;
+      this.history.saveTodo(current.id, { ...current, completed: current.completed ? null : key() });
+    };
+    if (!item.completed && this.busy && this.timer.mode !== "break" && this.timer.taskId === item.id)
+      confirmSwitch(this, "完成待办并结束专注？", () => {
+        this.stop();
+        commit();
+      });
+    else commit();
+  }
+  chooseTask(id?: string, start = false) {
+    if (this.completeIfDue()) return;
+    const previous = this.timer;
+    const apply = () => {
+      if (id && !this.data.todos.some((t) => t.id === id && !t.completed)) return;
+      this.alerts.clearTimer();
+      if (start && this.timer.mode === "break") {
+        this.activeId = undefined;
+        this.timer = fresh("focus", this.data.settings);
+      }
+      this.timer.taskId = id;
+      if (start && this.timer.start === null) this.toggle();
+      else this.persistTimer();
+    };
+    if (this.busy && previous.mode !== "break" && previous.taskId !== id) {
+      confirmSwitch(this, "切换专注任务？", () => {
+        this.stop();
+        apply();
+      });
+    } else apply();
+  }
+  persistTimer() {
+    this.storeTimer();
     this.refresh();
     this.updateStatus();
   }
   toggle() {
     if (this.completeIfDue()) return;
+    this.alerts.clearTimer();
     this.activeId ??= uid();
     if (this.timer.start === null) this.timer.start = Date.now();
     else pause(this.timer, Date.now());
@@ -222,7 +309,8 @@ export default class Daylight extends Plugin {
     const reset = () => {
       if (original !== this.timer || this.completeIfDue()) return;
       this.activeId = undefined;
-      this.timer = fresh(mode, this.data.settings);
+      this.alerts.clearTimer();
+      this.timer = { ...fresh(mode, this.data.settings), taskId: this.target?.id };
       this.persistTimer();
     };
     if (this.busy && this.timer.mode !== "break") confirmReset(this, reset);
@@ -234,11 +322,16 @@ export default class Daylight extends Plugin {
     const scratch = initial();
     scratch.settings = this.data.settings;
     const next = finish(t, scratch, Date.now());
+    next.taskId = this.target?.id;
     // Queue the immutable result before clearing the local clock. Its ID survives a crash.
     if (qualifies(t)) this.history.saveFocus(this.activeId, t);
     this.activeId = undefined;
     this.timer = next;
     this.persistTimer();
+    if (t.limit && banked(t) >= t.limit) {
+      this.alerts.finish(t, next);
+      return;
+    }
     new Notice(
       t.mode === "break"
         ? "休息结束，可以开始下一轮了"
@@ -268,19 +361,26 @@ export default class Daylight extends Plugin {
     if (this.disposed) return;
     if (!document.hidden && Date.now() >= this.nextScan) {
       this.nextScan = Infinity;
-      void this.history.reload(true);
+      this.loadingReminders = true;
+      const force = this.forceScan;
+      this.forceScan = false;
+      void this.history.reload(force).finally(() => {
+        this.loadingReminders = false;
+        if (!this.disposed) this.alerts.check();
+      });
     }
     if (this.history.failed && this.nextScan === Infinity) {
       this.nextScan = Date.now() + 30000;
     }
     this.completeIfDue();
+    if (!this.loadingReminders) this.alerts.check();
     const now = new Date(),
       k = key(now);
     if (this.today !== k || this.hour !== now.getHours()) {
-      for (const v of this.views) if (v.selected === this.today) v.selected = k;
       this.today = k;
       this.hour = now.getHours();
       this.refresh();
+      void this.updateRange();
     }
     if (this.busy) {
       this.updateStatus();
@@ -355,7 +455,9 @@ class HomeView extends ItemView {
     void this.hostPlugin.updateWeather();
   }
   async onClose() {
+    this.panel.calendar.close();
     this.hostPlugin.views.delete(this.panel);
+    void this.hostPlugin.updateRange();
     this.contentEl.replaceChildren();
   }
 }

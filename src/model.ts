@@ -6,6 +6,7 @@ export interface Todo {
   title: string;
   created: number;
   completed: string | null;
+  remindAt?: number;
 }
 // Before 06:00 yesterday's completions are still visible. A task checked
 // after midnight belongs to today, even if it was created weeks ago.
@@ -27,6 +28,11 @@ export interface Habit {
   icon: string;
   archived?: boolean;
 }
+export interface HabitTimeline {
+  since?: string;
+  inferredArchive?: string;
+  changes: Record<string, boolean>;
+}
 export interface Day {
   ms: number;
   rounds: number;
@@ -44,14 +50,19 @@ export interface Settings {
   hideHistoryFolder: boolean;
   look: Look;
   city?: City;
+  memoPath?: string;
+  chime?: boolean;
 }
 export interface Data {
   todos: Todo[];
+  taskTime: Record<string, Record<string, number>>;
   settings: Settings;
   habits: Habit[];
+  habitTimeline: Record<string, HabitTimeline>;
   days: Record<string, Day>;
 }
 export interface Timer {
+  taskId?: string;
   mode: Mode;
   start: number | null;
   limit: number;
@@ -71,6 +82,8 @@ export const icons = [
 export function initial(): Data {
   return {
     todos: [],
+    taskTime: {},
+    habitTimeline: {},
     settings: { focus: 25, break: 5, startup: true, hideHistoryFolder: true, look: "auto" },
     days: {},
     habits: ["阅读", "运动", "写作"].map((name, i) => ({ id: "h" + i, name, icon: icons[i] })),
@@ -168,4 +181,28 @@ export function duration(ms: number) {
   return (
     (m >= 60 ? Math.floor(m / 60) + " 小时 " : "") + (m % 60 || !m ? (m % 60) + " 分钟" : "")
   ).trim();
+}
+
+export function taskTime(data: Data, id: string, today = key()) {
+  const parts = data.taskTime[id] ?? {};
+  return { today: parts[today] ?? 0, total: Object.values(parts).reduce((a, b) => a + b, 0) };
+}
+export function compactTime(ms: number) {
+  const m = Math.floor(ms / 60000);
+  return m >= 60 ? Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "") : m + "m";
+}
+export function reminderText(at: number, now = new Date()) {
+  const d = new Date(at),
+    k = key(d);
+  const label =
+    k === key(now)
+      ? "今天"
+      : k === shift(key(now), 1)
+        ? "明天"
+        : (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "年") +
+          (d.getMonth() + 1) +
+          "月" +
+          d.getDate() +
+          "日";
+  return label + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
 }

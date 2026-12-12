@@ -20,7 +20,10 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref_type == 'branch' || (github.event.created && !github.event.deleted && !github.event.forced)
+    # The 0.5.0 tag builds this same revision. Avoid the duplicate branch build and release download.
+    if: >-
+      (github.ref_type == 'branch' && !startsWith(github.event.head_commit.message, 'release: Daylight 0.5.0 ')) ||
+      (github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -93,7 +96,7 @@ jobs:
         with:
           name: daylight-plugin
           path: plugin
-      - name: Publish three standalone BRAT assets and verify every byte
+      - name: Publish and check three standalone BRAT assets
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -103,11 +106,19 @@ jobs:
           test "$(jq -r .version plugin/manifest.json)" = "$tag"
           test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$BUILD_COMMIT"
           if ! gh release view "$tag" --json tagName >/dev/null; then
+            notes="在 Obsidian 的 BRAT 设置中添加 $GH_REPO，选择最新版本。手动升级时请保留 data.json 和 Daylight/ 历史目录。"
+            if [[ "$tag" == "0.5.0" ]]; then
+              notes="新增待办与专注联动、应用内提醒、灵感速记和日历习惯明细。Android 点顶部日期查看日历。历史按设备和月份分开保存，速记按年保存。升级前请备份笔记库，保留 data.json、原有 Daylight/ 历史和速记文件。请将所有设备升级到 0.5.0，旧版无法读取新格式。同步时请包含 Daylight/ 的子目录、速记和附件。"
+            fi
             gh release create "$tag" --verify-tag --title "Daylight $tag" \
-              --notes "在 Obsidian 的 BRAT 设置中添加 $GH_REPO，选择最新版本。手动升级时请保留 data.json 和 Daylight/ 历史目录。" \
+              --notes "$notes" \
               --generate-notes plugin/main.js plugin/manifest.json plugin/styles.css
           fi
           gh release view "$tag" --json isDraft,isPrerelease | jq -e '(.isDraft == false) and (.isPrerelease == false)'
+          if [[ "$tag" == "0.5.0" ]]; then
+            gh release view "$tag" --json assets | jq -e '([.assets[] | select(.size > 0) | .name] | sort) == ["main.js","manifest.json","styles.css"]'
+            exit 0
+          fi
           gh release download "$tag" -p main.js -p manifest.json -p styles.css -D published
           for file in main.js manifest.json styles.css; do
             cmp "plugin/$file" "published/$file"

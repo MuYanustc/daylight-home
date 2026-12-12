@@ -15,7 +15,15 @@ try {
     errors = [];
   const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
   const timer = (p) => p.locator(".dh-clock").textContent();
-  const summary = (p) => p.locator(".dh-summary").textContent();
+  const summary = async (p) => {
+    if (p === phone) await click(p, "查看日历");
+    const text = await p.locator(".dh-summary").textContent();
+    if (p === phone) {
+      await click(p, "关闭");
+      await p.locator("dialog").waitFor({ state: "detached" });
+    }
+    return text;
+  };
   async function advance(ms) {
     await Promise.all(devices.map((p) => p.clock.fastForward(ms)));
   }

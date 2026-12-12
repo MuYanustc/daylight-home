@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Daylight 主页 · 交互预览</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Daylight 0.5.0 · 分月存储预览</title>
 <!--license-->
 <style>
 *{box-sizing:border-box}
@@ -16,10 +16,28 @@ dialog h2 {font-size:18px;margin:4px 0 15px}dialog .close{float:right}dialog::ba
 output {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:12px 20px;background:#303047;color:white;border-radius:15px;pointer-events:none}
 #demo [aria-pressed=true]{background:var(--interactive-accent);color:white}
 @media(max-width:570px){nav#demo small{order:3;width:100%}nav#demo b{margin-right:auto}}
+#demo em{font:500 11px system-ui;color:var(--interactive-accent);margin-left:3px}
+#demo #simulate{font-weight:600;color:var(--interactive-accent);max-width:109px;}
+.dh-md-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.7 system-ui;max-height:58vh;overflow:auto}
+dialog:has(.dh-options){max-height:90dvh;overflow:auto}
+dialog .close{line-height:1}
+dialog h2{overflow-wrap:anywhere}
+@media(max-width:460px){nav#demo{gap:5px;padding:7px 9px}#demo b em{display:none}#demo button,#demo select{padding:6px 4px;font-size:12px}#demo #simulate{width:82px}}
+@media(max-width:800px){#demo small span{display:none}}
+#demo ~ .dh-alerts {top:60px}
+@media(max-width:570px){#demo ~ .dh-alerts {top:83px}}
+#demo small i {display:none;font-style:normal}body:has(#device option[value=android]:checked) #demo small i{display:inline}body:has(#device option[value=android]:checked) #demo small span{display:none}
+dialog.file-demo{width:min(560px,96vw);max-height:90dvh;overflow:auto}
+.file-demo p{font-size:13px;color:var(--text-muted);line-height:1.6}
+.file-demo h3{font-size:14px;margin:20px 0 4px;overflow-wrap:anywhere}
+.file-demo .file-line{display:flex;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #9090a52b}
+.file-line span{overflow-wrap:anywhere;font:13px/1.45 system-ui}
+.file-line strong{flex:none;font-size:13px;font-variant-numeric:tabular-nums;color:var(--interactive-accent)}
 /*styles*/
 </style></head>
 <body class="theme-light">
-<nav id="demo"><b>Daylight</b><small>交互预览 · 示例记录与天气，刷新后重置</small>
+<nav id="demo"><b>Daylight <em>0.5.0</em></b><small><span>演示交互中可查看存储用量 · </span><i>点顶部日期查看日历 · </i>示例数据，刷新后重置</small>
+<select id="simulate" aria-label="演示交互"><option value="">演示交互</option><option value="files">存储用量</option><option value="many">12 项长名称</option><option value="finish">番茄到时</option><option value="rest">休息结束</option><option value="task">待办到时</option><option value="missed">多条遗漏提醒</option><option value="memo">打开灵感速记</option></select>
 <select aria-label="预览设备" id="device"><option value="windows">Windows</option><option value="mac">macOS</option><option value="android">Android</option></select>
 <button id="dark">深色</button></nav>
 <main id="preview" class="view-content"></main>

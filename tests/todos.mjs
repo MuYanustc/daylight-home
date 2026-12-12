@@ -72,7 +72,8 @@ try {
         };
         return [
           run('.dh-segment button[aria-label="正计时"]', ".dh-thumb"),
-          run('[aria-label="下个月"]', ".dh-grid:not(.dh-leaving)"),
+          (document.querySelector(".dh-review-trigger")?.click(),
+          run('[aria-label="上个月"]', ".dh-grid:not(.dh-leaving)")),
         ];
       });
     const [timer, calendar] = await animations();
@@ -81,18 +82,26 @@ try {
     const height = await p.locator(".dh-calendar").evaluate((el) => el.offsetHeight);
     await click("上个月");
     assert.equal(await p.locator(".dh-calendar").evaluate((el) => el.offsetHeight), height);
-    await click("休息");
-    await click("番茄钟");
     await click("下个月");
     await click("今天");
     await p.waitForFunction(() => !document.querySelector(".dh-leaving"));
-    assert.equal(await p.locator(".dh-clock").textContent(), "25:00");
+    assert.equal(await p.locator(".dh-clock").textContent(), "00:00");
     assert.equal(
       await p.locator(".dh-date[aria-pressed=true]").getAttribute("aria-label"),
       "2025-03-01",
     );
-    await click("2025-03-02");
+    assert.ok(await button("2025-03-02").isDisabled());
+    await click("上个月");
+    await click("2025-02-05");
     await p.waitForFunction(() => !document.querySelector(".dh-date-marker"));
+    if (look === "android") {
+      await click("关闭");
+      await p.locator("dialog").waitFor({ state: "detached" });
+    }
+    await click("休息");
+    await click("番茄钟");
+    await p.waitForFunction(() => !document.querySelector(".dh-leaving"));
+    assert.equal(await p.locator(".dh-clock").textContent(), "25:00");
     await p.emulateMedia({ reducedMotion: "reduce" });
     assert.deepEqual(await animations(), [[], []]);
     assert.equal(await p.locator(".dh-leaving").count(), 0);

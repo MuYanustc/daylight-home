@@ -26,6 +26,8 @@ export class Notice {
 }
 export class Modal {
   dlg = document.createElement("dialog");
+  modalEl = this.dlg;
+  onClose() {}
   titleEl = document.createElement("h2");
   contentEl = document.createElement("div");
   open() {
@@ -34,7 +36,10 @@ export class Modal {
     close.textContent = "×";
     close.setAttribute("aria-label", "关闭");
     close.onclick = () => this.close();
-    this.dlg.onclose = () => this.dlg.remove();
+    this.dlg.onclose = () => {
+      this.onClose();
+      this.dlg.remove();
+    };
     this.dlg.append(close, this.titleEl, this.contentEl);
     document.body.append(this.dlg);
     this.dlg.showModal();
@@ -49,17 +54,54 @@ export class ItemView {
 }
 class MemoryVault {
   files = new Map<string, string>();
+  folders = new Set(["Daylight"]);
+  images = new Map<string, string>();
+  async createFolder(path: string) {
+    this.folders.add(path);
+  }
+  async createBinary(path: string, data: ArrayBuffer) {
+    const mime = "image/" + path.split(".").pop()!.replace("jpg", "jpeg");
+    const uri = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = reject;
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsDataURL(new Blob([data], { type: mime }));
+    });
+    this.images.set(path, uri);
+    return { path };
+  }
+  getResourcePath(file: { path: string }) {
+    return this.images.get(file.path) || "";
+  }
+
   on() {}
   adapter = {
-    exists: async (path: string) => path === "Daylight" || this.files.has(path),
-    list: async () => ({ files: [...this.files.keys()] }),
+    exists: async (path: string) =>
+      this.folders.has(path) ||
+      this.files.has(path) ||
+      [...this.files.keys()].some((f) => f.startsWith(path + "/")),
+    list: async (path: string) => {
+      const prefix = path && path !== "/" ? path + "/" : "";
+      const paths = [...this.files.keys()].filter((p) => p.startsWith(prefix));
+      return {
+        files: paths.filter((p) => !p.slice(prefix.length).includes("/")),
+        folders: [
+          ...new Set(
+            paths
+              .filter((p) => p.slice(prefix.length).includes("/"))
+              .map((p) => prefix + p.slice(prefix.length).split("/")[0]),
+          ),
+        ],
+      };
+    },
     stat: async (path: string) => ({ mtime: 0, size: this.files.get(path)?.length }),
     read: async (path: string) => this.files.get(path),
   };
   getFileByPath(path: string) {
-    return this.files.has(path) ? { path } : null;
+    return this.files.has(path) || this.images.has(path) ? { path } : null;
   }
   async create(path: string, text: string) {
+    if (this.files.has(path)) throw Error("File exists");
     this.files.set(path, text);
   }
   async process(file: { path: string }, fn: (text: string) => string) {
@@ -85,6 +127,28 @@ export class Plugin {
         ? sessionStorage.setItem(k, JSON.stringify(v))
         : this.local.set(k, v),
     workspace: {
+      openLinkText: async (path: string) => {
+        const m = new Modal();
+        m.open();
+        m.titleEl.textContent = path;
+        const raw = this.app.vault.files.get(path) ?? "";
+        const pre = document.createElement("pre");
+        pre.className = "dh-md-preview";
+        pre.textContent = raw.replace(/<!-- [^>]+ -->\n?/g, "");
+        const download = document.createElement("button");
+        download.textContent = "导出 Markdown";
+        download.onclick = () => {
+          let contents = raw;
+          for (const [name, uri] of this.app.vault.images)
+            contents = contents.replaceAll("![[" + name + "]]", "![图片](" + uri + ")");
+          const a = document.createElement("a");
+          a.download = path.split("/").pop()!;
+          a.href = URL.createObjectURL(new Blob([contents], { type: "text/markdown;charset=utf-8" }));
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        };
+        m.contentEl.append(pre, download);
+      },
       onLayoutReady: (fn: any) => fn(),
       on: (name: string, fn: () => void) => window.addEventListener("mock-" + name, fn),
       getLeavesOfType: (type: string) =>
@@ -129,8 +193,13 @@ export class Plugin {
       entry.rounds =
         i === 0
           ? 2
-          : 1 + Math.floor(8 * Math.pow(Math.sin(i * 4.15) * 0.28 + Math.cos(i * 0.61) * 0.27 + 0.48, 2));
+          : 1 +
+            Math.floor(8 * Math.pow(Math.sin(i * 4.15) * 0.28 + Math.cos(i * 0.61) * 0.27 + 0.48, 2));
       entry.ms = (entry.rounds * 25 + 12 + ((i * 17) % 25)) * 60000;
+      if (i === 0) {
+        entry.ms -= 25 * 60000;
+        entry.rounds--;
+      }
       d.days[k] = entry;
     }
     return d;

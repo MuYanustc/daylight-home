@@ -388,33 +388,6 @@
   color: var(--text-on-accent, white);
   font-weight: 650;
 }
-.dh-record:after {
-  content: "";
-  position: absolute;
-  bottom: 2px;
-  width: 4px;
-  height: 4px;
-  border-radius: 4px;
-  background: var(--dh-accent);
-}
-.dh-record[aria-pressed="true"]:after {
-  background: currentColor;
-}
-.dh-summary {
-  border-top: 1px solid var(--dh-line);
-  padding-top: 15px;
-  justify-content: space-around;
-}
-.dh-stat {
-  gap: 7px;
-  color: var(--dh-ink);
-}
-.dh-stat .dh-icon {
-  color: var(--dh-accent);
-}
-.dh-stat + .dh-stat .dh-icon {
-  color: #289b80;
-}
 .dh-title {
   gap: 12px;
 }
@@ -429,8 +402,7 @@
   row-gap: 6px;
   justify-items: center;
 }
-.dh-week .dh-col,
-.dh-week button.dh-btn.dh-col {
+.dh-week .dh-col {
   font-size: 12px;
   color: var(--dh-muted);
   height: 26px;
@@ -439,10 +411,10 @@
   padding: 0;
   justify-content: center;
 }
-.dh-week button.dh-btn.dh-col {
-  width: 100%;
-}
-.dh-week button.dh-btn.dh-col.dh-active {
+.dh-week .dh-col.dh-active {
+  background: var(--dh-wash);
+  width: 26px;
+  border-radius: 50%;
   color: var(--dh-accent);
   font-weight: 700;
 }
@@ -1336,12 +1308,12 @@ body.reduce-motion .dh-page *::after {
 .dh-stack .dh-timer {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: 1fr 1fr;
-  gap: 12px clamp(12px, 5cqw, 26px);
+  grid-template-rows: 1fr auto 1fr;
+  gap: 5px clamp(12px, 5cqw, 26px);
   padding: clamp(13px, 4cqw, 20px) clamp(14px, 5cqw, 25px);
 }
 .dh-stack .dh-dial {
-  grid-area: 1/1/3/2;
+  grid-area: 1/1/4/2;
   width: clamp(96px, 30cqw, 136px);
   overflow: hidden;
   border-radius: 50%;
@@ -1353,7 +1325,7 @@ body.reduce-motion .dh-page *::after {
   grid-column: 2;
 }
 .dh-stack .dh-sync-alert {
-  grid-area: 3/1/4/3;
+  grid-area: 4/1/5/3;
 }
 .dh-stack .dh-controls {
   align-self: start;
@@ -1452,9 +1424,7 @@ body.reduce-motion .dh-page *::after {
   isolation: isolate;
   min-height: 226px;
 }
-.dh-android .dh-month-viewport {
-  min-height: 286px;
-}
+
 @container daylight (max-width:650px) {
   .dh-month-viewport {
     min-height: 250px;
@@ -1622,5 +1592,878 @@ body.reduce-motion .dh-page *::after {
   }
   .dh-stack .dh-controls button.dh-primary {
     gap: 3px;
+  }
+}
+
+/* Focus targets */
+.dh-hero button.dh-feather {
+  right: calc(24px + var(--dh-touch));
+}
+.dh-feather.has-draft:after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  top: 4px;
+  width: 6px;
+  height: 6px;
+  background: var(--dh-accent);
+  border: 1px solid var(--dh-card);
+  border-radius: 50%;
+}
+.dh-stack .dh-timer button.dh-target {
+  grid-column: 2;
+  color: var(--dh-muted);
+  height: 29px;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.dh-target span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dh-target .dh-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.dh-stack .dh-task-list {
+  max-height: 148px;
+  min-height: 122px;
+  overflow-x: hidden;
+}
+.dh-stack .dh-task {
+  border-radius: var(--dh-control);
+  padding: 2px 1px;
+}
+.dh-stack .dh-task.is-focusing {
+  background: var(--dh-wash);
+}
+.dh-task.is-focusing .dh-task-text,
+.dh-task.is-focusing .dh-task-start {
+  color: var(--dh-accent);
+}
+.dh-page .dh-task button.dh-task-text {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.4;
+  min-width: 0;
+}
+.dh-remind {
+  display: flex;
+  align-items: center;
+  color: var(--dh-muted);
+  font-size: 11px;
+  gap: 4px;
+}
+.dh-remind.is-late {
+  color: var(--color-orange, #c47b2a);
+}
+.dh-remind .dh-icon svg {
+  width: 11px;
+  height: 11px;
+}
+.dh-page .dh-task button.dh-time-detail {
+  display: flex;
+  padding-inline: 3px;
+  font-size: 12px;
+  color: var(--dh-muted);
+  flex: none;
+}
+.dh-time-detail:is(:hover, :focus-visible):after {
+  content: attr(data-today);
+  color: var(--dh-accent);
+}
+.dh-time-detail:is(:hover, :focus-visible) span {
+  display: none;
+}
+.dh-page .dh-task button.dh-task-start {
+  color: var(--dh-accent);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.dh-task-start svg {
+  fill: currentColor;
+  max-width: 13px;
+}
+.dh-android .dh-task button.dh-task-start {
+  width: 38px;
+  min-height: 40px;
+}
+@media (hover: hover) {
+  .dh-page:not(.dh-android) .dh-task:not(.is-focusing, :hover, :focus-within) .dh-task-start {
+    opacity: 0;
+  }
+  .dh-task button.dh-task-start {
+    transition:
+      opacity 0.17s ease,
+      background 0.17s ease;
+  }
+}
+.dh-stack .dh-compose button.dh-bell {
+  color: var(--dh-muted);
+}
+.dh-stack .dh-compose button.dh-bell.is-set {
+  color: var(--dh-accent);
+  width: auto;
+  gap: 3px;
+  font-size: 11px;
+}
+.dh-time-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.dh-options input[type="datetime-local"] {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+}
+.dh-target-list {
+  max-height: 48vh;
+  overflow-y: auto;
+}
+.dh-options button.dh-select-task {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 8px;
+  white-space: normal;
+  height: auto;
+  min-height: 40px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.dh-select-task span {
+  min-width: 0;
+}
+.dh-option .dh-memo-path {
+  max-width: 63%;
+  min-width: 0;
+}
+.dh-options button.dh-select-task[aria-pressed="true"] {
+  background: var(--dh-wash);
+  color: var(--dh-accent);
+}
+.dh-task-detail,
+.dh-alert-text {
+  overflow-wrap: anywhere;
+}
+.dh-options.dh-android {
+  --dh-control: 22px;
+  --dh-touch: 42px;
+  --dh-radius: 24px;
+}
+.dh-android .dh-task-toggle {
+  flex-shrink: 0;
+}
+.dh-options .dh-sync-alert:empty,
+.dh-memo-status:empty {
+  display: none;
+}
+
+/* Quick capture */
+.dh-memo-modal {
+  width: min(440px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.dh-memo-modal.dh-windows {
+  border-radius: 15px;
+  transform-origin: 85% 0;
+}
+@media (min-width: 760px) {
+  .dh-memo-modal.dh-windows {
+    position: fixed;
+    inset: clamp(24px, 12vh, 110px) max(24px, calc(50vw - 496px)) auto auto;
+    margin: 0;
+    max-height: 82dvh;
+  }
+}
+.dh-memo-modal.dh-mac {
+  border-radius: 23px;
+  background: color-mix(in srgb, var(--background-primary) 94%, transparent);
+  backdrop-filter: blur(24px);
+}
+.dh-memo-modal.dh-android {
+  position: fixed;
+  inset: auto 0 0;
+  margin: auto auto 0;
+  width: min(100vw, 450px);
+  max-width: 100%;
+  border-radius: 26px 26px 0 0;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
+.dh-memo-modal.dh-android:before {
+  content: "";
+  display: block;
+  width: 34px;
+  height: 4px;
+  margin: -7px auto 12px;
+  background: var(--text-muted);
+  opacity: 0.32;
+  border-radius: 6px;
+}
+.dh-memo-modal :is(h2, .modal-title) {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.dh-memo-modal :is(h2, .modal-title) .dh-icon {
+  color: var(--interactive-accent);
+}
+.dh-memo-modal .dh-memo {
+  gap: 12px;
+}
+.dh-paper {
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--dh-soft);
+  border: 1px solid var(--dh-line);
+}
+.dh-paper:focus-within {
+  border-color: color-mix(in srgb, var(--dh-accent) 60%, transparent);
+  box-shadow: 0 0 0 3px var(--dh-wash);
+}
+.dh-paper textarea.dh-capture {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 102px;
+  max-height: 36vh;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.65;
+  background: transparent;
+  box-shadow: none;
+  padding: 3px;
+  border: none;
+  outline: none;
+  color: inherit;
+  resize: vertical;
+}
+.dh-paper-tools,
+.dh-memo-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.dh-paper-tools {
+  margin-top: 10px;
+}
+.dh-paper-tools input[hidden] {
+  display: none;
+}
+.dh-paper-tools .dh-muted {
+  margin-left: auto;
+  margin-right: 5px;
+  font-size: 11px;
+}
+.dh-paper-tools button.dh-btn.dh-square,
+.dh-memo-row button.dh-square {
+  color: var(--dh-muted);
+}
+.dh-paper-tools button.dh-btn.dh-primary {
+  padding: 0 16px;
+}
+.dh-attachments {
+  display: flex;
+  gap: 6px;
+  overflow: auto;
+}
+.dh-attachments img {
+  height: 58px;
+  max-width: 100%;
+  border-radius: 7px;
+}
+.dh-memo-status {
+  font-size: 12px;
+  color: var(--dh-muted);
+}
+.dh-options button.dh-link {
+  color: var(--dh-accent);
+  padding: 0 3px;
+  gap: 3px;
+  font-size: 12px;
+  flex-direction: row-reverse;
+}
+.dh-link .dh-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.dh-memo-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 11px 0;
+  border-top: 1px solid var(--dh-line);
+  gap: 6px;
+}
+.dh-memo-row:last-child {
+  padding-bottom: 0;
+}
+.dh-memo-body .dh-muted {
+  font-size: 11px;
+  margin-top: 5px;
+}
+.dh-memo-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.dh-memo-row.expanded .dh-memo-snippet {
+  -webkit-line-clamp: unset;
+}
+.dh-memo-actions {
+  display: none;
+  grid-column: 1/-1;
+  grid-row: 2;
+  justify-content: end;
+  background: var(--dh-soft);
+  border-radius: 12px;
+}
+.dh-memo-row.expanded .dh-memo-actions {
+  display: flex;
+}
+.dh-memo .dh-recent {
+  margin-top: -6px;
+}
+.dh-memo.dh-android .dh-paper-tools .dh-muted {
+  visibility: hidden;
+  width: 0;
+}
+.dh-memo.dh-android .dh-paper-tools .dh-square {
+  width: 36px;
+}
+
+/* App-only alerts */
+.dh-alerts {
+  pointer-events: none;
+  position: fixed;
+  top: calc(45px + env(safe-area-inset-top, 0px));
+  right: 20px;
+  width: min(360px, calc(100vw - 24px));
+  display: grid;
+  gap: 12px;
+  z-index: var(--layer-notice, 9999);
+}
+.dh-alerts .dh-alert {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  isolation: isolate;
+  gap: 12px;
+  background: var(--dh-card);
+  padding: 17px;
+  border-radius: var(--dh-radius);
+  box-shadow:
+    0 10px 42px #18143722,
+    0 2px 7px #1814370c;
+  border: 1px solid var(--dh-line);
+}
+.dh-alert.dh-mac {
+  background: color-mix(in srgb, var(--dh-card) 90%, transparent);
+  backdrop-filter: blur(26px) saturate(1.3);
+}
+.dh-alerts.dh-android {
+  right: 0;
+  left: 0;
+  margin-inline: auto;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  width: min(390px, calc(100vw - 20px));
+}
+.dh-alert-badge {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 13px;
+  background: var(--dh-wash);
+  color: var(--dh-accent);
+  display: grid;
+  place-items: center;
+}
+.dh-alert-main {
+  min-width: 0;
+  flex: 1;
+}
+.dh-alert-main strong {
+  display: block;
+  font-size: 15px;
+  padding-right: 23px;
+}
+.dh-alert-text {
+  margin: 4px 0;
+  font-size: 14px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.dh-alert .dh-close {
+  position: absolute;
+  right: 6px;
+  top: 7px;
+  color: var(--dh-muted);
+}
+.dh-alert .dh-actions {
+  margin-top: 13px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dh-alert .dh-actions button.dh-btn {
+  padding-inline: 11px;
+  font-size: 12px;
+}
+.dh-alert.dh-android .dh-actions button.dh-btn {
+  padding-inline: 8px;
+}
+@media (max-width: 360px) {
+  .dh-alerts .dh-alert {
+    gap: 7px;
+    padding: 13px;
+  }
+  .dh-alert-badge {
+    width: 28px;
+    height: 28px;
+  }
+}
+@keyframes dh-surface-rise {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dh-surface-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dh-surface-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-46px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dh-surface-slide {
+  from {
+    opacity: 0;
+    transform: translateX(46px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dh-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .dh-memo-modal.dh-windows {
+    animation: dh-surface-scale 0.21s cubic-bezier(0.1, 0.9, 0.2, 1);
+  }
+  body:not(.reduce-motion) .dh-alert.dh-windows {
+    animation: dh-surface-slide 0.24s cubic-bezier(0.1, 0.9, 0.2, 1);
+  }
+  body:not(.reduce-motion) :is(.dh-alert, .dh-memo-modal).dh-mac {
+    animation: dh-surface-scale 0.36s cubic-bezier(0.2, 0.85, 0.34, 1.22);
+  }
+  body:not(.reduce-motion) .dh-memo-modal.dh-android {
+    animation: dh-surface-rise 0.32s cubic-bezier(0.2, 0, 0, 1);
+  }
+  body:not(.reduce-motion) .dh-alert.dh-android {
+    animation: dh-surface-drop 0.31s cubic-bezier(0.2, 0, 0, 1);
+  }
+  body:not(.reduce-motion) .dh-task.is-focusing .dh-task-start svg {
+    animation: dh-breathe 2.2s ease-in-out infinite;
+  }
+}
+
+/* The date in the Android greeting opens a read-only history sheet. */
+.dh-android .dh-top {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dh-android .dh-details .dh-btn.dh-review-trigger {
+  margin: -7px 0 -7px -5px;
+  height: 36px;
+  padding: 0 5px;
+  gap: 5px;
+  font-weight: 500;
+  background: transparent;
+  color: inherit;
+}
+.dh-review-trigger .dh-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.dh-review-trigger .dh-icon:last-child svg {
+  width: 13px;
+}
+.dh-android .dh-stack .dh-task-list {
+  min-height: 46px;
+}
+.dh-android .dh-todos {
+  min-height: 0;
+  padding-block: 12px;
+  gap: 5px;
+}
+.dh-android .dh-week {
+  margin-top: 8px;
+  row-gap: 2px;
+}
+@container daylight (max-width:650px) {
+  .dh-page.dh-android {
+    --dh-gap: 11px;
+    --dh-pad: 15px;
+    padding-top: 10px;
+  }
+  .dh-android .dh-hero {
+    min-height: 133px;
+    padding-block: 13px;
+  }
+  .dh-android .dh-habits {
+    padding-block: 12px;
+  }
+  .dh-android .dh-stack .dh-timer {
+    padding-block: 11px;
+    row-gap: 2px;
+  }
+}
+@container daylight (min-width:800px) {
+  .dh-page.dh-android .dh-stack {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+}
+.dh-review-modal {
+  position: fixed;
+  inset: auto 0 0;
+  margin: auto auto 0;
+  width: min(100vw, 460px);
+  max-width: 100%;
+  max-height: 94dvh;
+  overflow: auto;
+  padding: 18px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  border-radius: 28px 28px 0 0;
+}
+.dh-sheet-grip {
+  height: 28px;
+  margin: -18px 0 2px;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  cursor: grab;
+}
+.dh-sheet-grip:active {
+  cursor: grabbing;
+}
+.dh-sheet-grip::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 4px;
+  background: var(--text-muted);
+  opacity: 0.32;
+  border-radius: 6px;
+}
+.dh-review-modal :is(.modal-title, h2:first-of-type) {
+  font-weight: 600;
+}
+.dh-review-modal .dh-page.dh-review-body {
+  padding: 0;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  container: daylight / inline-size;
+  overflow: visible;
+}
+.dh-review-modal .dh-calendar {
+  padding: 0;
+  gap: 8px;
+  background: transparent;
+  --dh-touch: 42px;
+}
+.dh-review-modal .dh-month-viewport {
+  touch-action: pan-y;
+  min-height: 274px;
+}
+.dh-review-modal .dh-grid {
+  grid-auto-rows: minmax(40px, 1fr);
+}
+.dh-review-modal .dh-arrows {
+  --dh-touch: 40px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .dh-review-modal {
+    animation: dh-surface-rise 0.32s cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+/* Independent tracks for focus duration and the daily completion ratio. */
+.dh-calendar {
+  --dh-jade: #249b7a;
+  gap: 10px;
+}
+.theme-dark .dh-calendar {
+  --dh-jade: #5ac8a5;
+}
+.dh-calendar .dh-grid .dh-date {
+  font-size: 14px;
+  max-width: 40px;
+  line-height: 1;
+  gap: 0;
+}
+.dh-calendar .dh-date > span:first-child {
+  transform: translateY(-2px);
+}
+.dh-calendar .dh-date.dh-outside[aria-current] {
+  opacity: 1;
+}
+.dh-calendar .dh-date:disabled {
+  opacity: 0.34;
+}
+.dh-calendar .dh-date.dh-outside:disabled {
+  opacity: 0.19;
+}
+.dh-calendar .dh-activity {
+  position: absolute;
+  bottom: 11%;
+  display: grid;
+  grid-template-rows: 2.5px 2.5px;
+  gap: 1.25px;
+  width: 18px;
+  color: var(--dh-accent);
+  pointer-events: none;
+}
+.dh-activity i,
+.dh-stat-label:before {
+  display: block;
+  border-radius: 6px;
+}
+.dh-focus-line {
+  background: currentColor;
+  grid-row: 1;
+}
+.dh-habit-line {
+  background: var(--dh-jade);
+  grid-row: 2;
+}
+.dh-date[aria-pressed="true"] .dh-activity {
+  color: inherit;
+}
+.dh-date[aria-pressed="true"] .dh-habit-line {
+  background: #7ff4c8;
+}
+.dh-calendar .dh-summary {
+  border-top: 1px solid var(--dh-line);
+  padding-top: 13px;
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(64px, 0.72fr) minmax(100px, 1.2fr) minmax(90px, 1.2fr);
+  gap: 8px;
+}
+.dh-calendar .dh-summary > div,
+.dh-calendar .dh-summary button.dh-day-habits {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.dh-calendar .dh-summary strong {
+  font-weight: 550;
+  font-size: 14px;
+  line-height: 20px;
+}
+.dh-calendar .dh-stamp strong {
+  font-weight: 650;
+}
+.dh-calendar .dh-summary span {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dh-muted);
+}
+.dh-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.dh-stat-label:before {
+  content: "";
+  width: 11px;
+  height: 4px;
+  background: var(--dh-accent);
+}
+.dh-day-habits .dh-stat-label:before {
+  background: var(--dh-jade);
+}
+.dh-calendar .dh-summary button.dh-day-habits {
+  appearance: none;
+  text-align: left;
+  padding: 0 21px 0 6px;
+  position: relative;
+  width: min(100%, 112px);
+  justify-self: end;
+  height: auto;
+  min-height: 43px;
+  border-radius: 10px;
+}
+.dh-calendar .dh-summary button.dh-day-habits[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--dh-jade) 9%, var(--dh-card));
+}
+.dh-day-habits .dh-disclosure {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: transform 0.2s;
+}
+.dh-review-body .dh-day-habits .dh-disclosure {
+  transform: translateY(-50%) rotate(90deg);
+}
+.dh-review-body .dh-day-habits[aria-expanded="true"] .dh-disclosure {
+  transform: translateY(-50%) rotate(-90deg);
+}
+.dh-review-detail {
+  position: absolute;
+  bottom: calc(var(--dh-pad) + 53px);
+  right: var(--dh-pad);
+  width: min(320px, calc(100% - 2 * var(--dh-pad)));
+  border: 1px solid var(--dh-line);
+  border-radius: 16px;
+  background: var(--dh-card);
+  box-shadow: 0 8px 38px #14112925;
+  padding: 10px 12px 14px;
+  z-index: 4;
+  transform-origin: 85% 100%;
+}
+.dh-mac .dh-review-detail {
+  background: color-mix(in srgb, var(--dh-card) 94%, transparent);
+  backdrop-filter: blur(22px);
+  border-radius: 20px;
+}
+.dh-review-detail .dh-heading {
+  padding-left: 6px;
+  margin-bottom: 5px;
+}
+.dh-review-detail button.dh-square {
+  --dh-touch: 30px;
+  color: var(--dh-muted);
+}
+.dh-review-list {
+  max-height: min(232px, 46dvh);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+}
+.dh-review-list.can-scroll {
+  scrollbar-color: var(--dh-muted) transparent;
+}
+.dh-review-list.more-below {
+  mask-image: linear-gradient(black calc(100% - 19px), transparent);
+}
+.dh-review-list:focus-visible {
+  outline: 2px solid var(--dh-wash);
+}
+.dh-review-group + .dh-review-group {
+  border-top: 1px solid var(--dh-line);
+  margin-top: 7px;
+  padding-top: 7px;
+}
+.dh-group-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dh-muted);
+  padding: 4px 6px;
+}
+.dh-review-group.is-complete :is(.dh-group-name, .dh-icon:last-child) {
+  color: var(--dh-jade);
+}
+.dh-review-group ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.dh-review-group li {
+  margin: 0;
+  padding: 8px 6px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 17px;
+  align-items: start;
+  gap: 9px;
+  line-height: 1.5;
+}
+.dh-review-group li .dh-icon {
+  margin-top: 2px;
+  color: var(--dh-muted);
+}
+.dh-review-name {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  min-width: 0;
+}
+.dh-review-body .dh-review-detail {
+  padding: 8px 0 0;
+  margin: 0;
+  position: static;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--dh-line);
+  background: none;
+  box-shadow: none;
+}
+.dh-review-body .dh-review-list {
+  max-height: clamp(134px, calc(90dvh - 496px), 260px);
+  touch-action: pan-y;
+}
+.dh-review-body .dh-review-group li {
+  padding-block: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .dh-review-detail:not(.is-restored) {
+    animation: dh-surface-scale 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  body:not(.reduce-motion) .dh-review-body .dh-review-detail:not(.is-restored) {
+    animation: dh-surface-rise 0.23s cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+@container daylight (max-width:360px) {
+  .dh-calendar .dh-summary {
+    gap: 4px;
+    grid-template-columns: 62px minmax(104px, 1.05fr) minmax(0, 1fr);
+  }
+  .dh-calendar .dh-summary strong {
+    font-size: 13px;
+  }
+  .dh-calendar .dh-summary span {
+    font-size: 11px;
   }
 }

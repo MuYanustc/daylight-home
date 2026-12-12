@@ -1,7 +1,8 @@
+import { habitDay } from "../src/habit-day.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { History, uid, historyFile } from "../src/journal.ts";
-import { initial, pause, fresh, finish } from "../src/model.ts";
+import { initial, pause, fresh, finish, taskTime, monthStart } from "../src/model.ts";
 
 const T = new Date(2025, 0, 3, 10).getTime(),
   M = 60000,
@@ -12,28 +13,43 @@ function device() {
   const files = new Map(),
     local = new Map(),
     errors = [];
-  let dir = false;
+  const dirs = new Set();
+  const reads = [];
+  const writes = [];
   const vault = {
     readonly: false,
     writes: 0,
     adapter: {
       async exists(path) {
-        return path === "Daylight" ? dir || files.size > 0 : files.has(path);
+        return (
+          dirs.has(path) || files.has(path) || [...files.keys()].some((p) => p.startsWith(path + "/"))
+        );
       },
       async list(path) {
-        assert.equal(path, "Daylight");
-        return { files: [...files.keys()] };
+        const children = [...files.keys()].filter((p) => p.startsWith(path + "/"));
+        const next = (p) => p.slice(path.length + 1);
+        return {
+          files: children.filter((p) => !next(p).includes("/")),
+          folders: [
+            ...new Set(
+              children
+                .filter((p) => next(p).includes("/"))
+                .map((p) => path + "/" + next(p).split("/")[0]),
+            ),
+          ],
+        };
       },
       async stat(path) {
         return { mtime: vault.writes, size: files.get(path).length };
       },
       async read(path) {
+        reads.push(path);
         return files.get(path);
       },
     },
     async createFolder(path) {
-      assert.equal(path, "Daylight");
-      dir = true;
+      assert.ok(/^Daylight(\/devices(\/[a-f0-9]{24}(\/history)?)?)?$/.test(path));
+      dirs.add(path);
     },
     getFileByPath(path) {
       return files.has(path) ? { path } : null;
@@ -43,12 +59,14 @@ function device() {
       assert(historyFile(path));
       assert(!files.has(path));
       files.set(path, raw);
+      writes.push(path);
       this.writes++;
     },
     async process({ path }, fn) {
       if (this.readonly) throw Error("write failed");
       const result = fn(files.get(path));
       files.set(path, result);
+      writes.push(path);
       this.writes++;
       return result;
     },
@@ -64,7 +82,7 @@ function device() {
       () => {},
       (msg) => errors.push(msg),
     );
-  return { files, vault, errors, open, j: open() };
+  return { files, vault, errors, open, reads, writes, j: open() };
 }
 test("9:59.999 is ignored, 10:00 qualifies, pauses and breaks do not count", () => {
   for (const mode of ["free", "focus", "break"])
@@ -152,7 +170,7 @@ test("legacy 0.1 summaries import once, retaining habits and ignoring short days
   const j = d.open();
   j.migrate(data);
   await j.reload(true);
-  assert.equal(d.vault.writes, 1);
+  assert.equal(d.vault.writes, 2);
   const b = device();
   for (const [p, r] of d.files) b.files.set(p, r);
   b.j.migrate(data);
@@ -217,10 +235,10 @@ test("permanent deletion scrubs default and archived habits but keeps focus, oth
   d.j.deleteHabit(h.id);
   assert(!d.j.snapshot(s).habits.some((x) => x.id === h.id));
   await d.j.reload(true);
-  const [raw] = d.files.values();
-  assert(!raw.includes(h.name));
-  const file = JSON.parse(raw);
-  assert.deepEqual(file.deletedHabits, [h.id]);
+  const list = [...d.files.values()].map((raw) => JSON.parse(raw));
+  assert.ok(!JSON.stringify(list).includes(h.name));
+  const file = list.find((f) => f.file === "history/2025-01");
+  assert.deepEqual(list.find((f) => f.file === "habits").deletedHabits, [h.id]);
   assert.equal(file.records.length, 2);
   assert(!file.records.some((e) => e.id === h.id || e.habit?.id === h.id));
   const j = d.open();
@@ -346,7 +364,10 @@ test("todo create, offline edit, sync, reopen, completion, undo and deletion are
     raw.records.map((e) => e.kind),
     ["mark"],
   );
-  assert.equal(raw.todos.length, 1);
+  assert.equal(
+    [...a.files.values()].map((raw) => JSON.parse(raw)).find((f) => f.file === "todos").records.length,
+    1,
+  );
   const [item] = b.j.snapshot(s).todos;
   assert.equal(item.title, "读书");
   b.vault.readonly = true;
@@ -402,4 +423,280 @@ test("legacy partial marks are unchecked on migration, sync and restart without 
   assert.deepEqual(reopened.snapshot(s).days[date].marks, { h1: 2, h2: 2 });
   assert.equal(d.files.get(path), raw);
   assert.deepEqual(d.errors, []);
+});
+
+test("task attribution survives renaming, midnight, retries, completion and sync", async () => {
+  const a = device(),
+    b = device(),
+    session = uid(),
+    remindAt = Date.now() + M * 30;
+  const id = a.j.createTodo("旧名", remindAt);
+  const t = { ...fresh("free", s), taskId: id, parts: { "2025-01-02": 5 * M, [date]: 8 * M } };
+  a.j.saveFocus(session, t);
+  a.j.saveFocus(session, t);
+  a.j.saveTodo(id, { ...a.j.snapshot(s).todos[0], title: "新名" });
+  await a.j.reload(true);
+  for (const [path, raw] of a.files) b.files.set(path, raw);
+  await b.j.reload(true);
+  const data = b.j.snapshot(s);
+  assert.equal(data.todos[0].title, "新名");
+  assert.equal(data.todos[0].remindAt, remindAt);
+  assert.deepEqual(taskTime(data, id, date), { today: 8 * M, total: 13 * M });
+  b.j.saveTodo(id, { ...data.todos[0], completed: date });
+  assert.equal(b.j.snapshot(s).todos[0].remindAt, undefined);
+  b.j.saveTodo(id, null);
+  assert.equal(b.j.snapshot(s).days[date].ms, 8 * M);
+  assert.equal(taskTime(b.j.snapshot(s), id, date).total, 13 * M);
+  assert.deepEqual([...a.errors, ...b.errors], []);
+});
+
+test("the original roster survives later edits, archival, restore, late sync and replay", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const a = device(),
+    b = device(),
+    h = { id: "hsport", name: "晨跑", icon: "footprints" };
+  const stamp = (j, k) => {
+    const day = habitDay(j.snapshot(s), k);
+    return [day.done, day.total];
+  };
+  a.j.check(date, "h0", 2);
+  assert.deepEqual(stamp(a.j, date), [1, 3]);
+  t.mock.timers.tick(86400000);
+  a.j.edit(h);
+  a.j.check("2025-01-04", h.id, 2);
+  assert.deepEqual(stamp(a.j, date), [1, 3]);
+  assert.deepEqual(stamp(a.j, "2025-01-04"), [1, 4]);
+  await a.j.reload(true);
+  const stale = [...a.files];
+  for (const [path, raw] of stale) b.files.set(path, raw);
+  await b.j.reload(true);
+  t.mock.timers.tick(86400000);
+  b.j.edit({ ...h, archived: true });
+  await b.j.reload(true);
+  assert.deepEqual(stamp(b.j, "2025-01-05"), [0, 3]);
+  t.mock.timers.tick(86400000);
+  b.j.edit({ ...h, name: "长距离慢跑" });
+  b.j.edit({ ...h, name: "跑步" });
+  await b.j.reload(true);
+  for (const [path, raw] of b.files) a.files.set(path, raw);
+  await a.j.reload(true);
+  const fresh = a.open();
+  await fresh.reload(true);
+  assert.deepEqual(stamp(fresh, date), [1, 3]);
+  assert.deepEqual(stamp(fresh, "2025-01-04"), [1, 4]);
+  assert.deepEqual(stamp(fresh, "2025-01-05"), [0, 3]);
+  assert.deepEqual(stamp(fresh, "2025-01-06"), [0, 4]);
+  fresh.check("2025-01-06", h.id, 2);
+  fresh.edit({ ...h, archived: true });
+  assert.deepEqual(stamp(fresh, "2025-01-06"), [1, 4]);
+  fresh.deleteHabit(h.id);
+  await fresh.reload(true);
+  assert.deepEqual(stamp(fresh, "2025-01-04"), [0, 3]);
+  for (const [path, raw] of a.files) b.files.set(path, raw);
+  await b.j.reload(true);
+  assert.deepEqual(stamp(b.j, "2025-01-06"), [0, 3]);
+  for (const raw of b.files.values())
+    assert.ok(!JSON.parse(raw).availability?.some((e) => e.id === h.id));
+  assert.deepEqual([...a.errors, ...b.errors], []);
+});
+test("an old archive survives restoration and a legacy id supplies its start", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const d = device(),
+    writer = uid(),
+    id = "h" + (T - 2 * 86400000).toString(36) + "-a2";
+  const habit = { id, icon: "book-open", name: "旧版习惯", archived: true };
+  d.files.set(
+    "Daylight/history-" + writer + ".json",
+    JSON.stringify({
+      version: 2,
+      writer,
+      records: [{ writer, kind: "habit", habit, at: T - 86400000 }],
+    }),
+  );
+  await d.j.reload(true);
+  d.j.edit({ ...habit, archived: false });
+  await d.j.reload(true);
+  const j = d.open();
+  await j.reload(true);
+  const data = j.snapshot(s);
+  assert.deepEqual(
+    ["2024-12-31", "2025-01-01", "2025-01-02", date].map((k) => habitDay(data, k).total),
+    [3, 4, 3, 4],
+  );
+});
+test("no active habits has a finite zero ratio, and explicit backfills count once", () => {
+  const data = initial();
+  data.habits = [];
+  assert.equal(habitDay(data, date).ratio, 0);
+  data.habits = [{ id: "hexample", name: "补记", icon: "leaf" }];
+  data.habitTimeline.hexample = { since: "2025-01-05", changes: {} };
+  data.days[date] = { ms: 0, rounds: 0, marks: { hexample: 2 } };
+  assert.equal(habitDay(data, date).ratio, 1);
+  assert.equal(habitDay(data, "2025-01-04").total, 0);
+});
+
+test("v3 saves a cross-year focus as two independently readable parts with one round, retry-safe", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const d = device(),
+    id = uid(),
+    session = { ...fresh("focus", s), parts: { "2024-12-31": 4 * M, "2025-01-01": 21 * M } };
+  const create = d.vault.create;
+  d.vault.create = async function (p, raw) {
+    if (p.endsWith("2025-01.json")) throw Error("second file offline");
+    return create.call(this, p, raw);
+  };
+  d.j.saveFocus(id, session);
+  await d.j.reload(true);
+  assert.equal(d.files.size, 1);
+  assert.ok(d.j.pending && d.j.failed);
+  d.j.close();
+  d.vault.create = create;
+  const reader = d.open();
+  await reader.setRange([]);
+  assert.equal(reader.pending, false);
+  assert.equal(d.files.size, 2);
+  for (const [path, raw] of d.files) {
+    const f = JSON.parse(raw);
+    assert.equal(f.version, 3);
+    assert.equal(f.records.length, 1);
+    const e = f.records[0];
+    assert.equal(e.id, id);
+    assert.equal(Object.keys(e.parts).length, 1);
+    assert.ok(path.endsWith(Object.keys(e.parts)[0].slice(0, 7) + ".json"));
+  }
+  const data = reader.snapshot(s);
+  assert.equal(data.days["2024-12-31"].rounds, 0);
+  assert.equal(data.days["2024-12-31"].ms, 4 * M);
+  assert.equal(data.days["2025-01-01"].rounds, 1);
+  assert.equal(data.days["2025-01-01"].ms, 21 * M);
+  const count = d.writes.length;
+  reader.check("2024-12-31", "h0", 2);
+  await reader.reload(true);
+  assert.equal(d.writes.length - count, 1);
+  assert.ok(d.writes.at(-1).endsWith("/2024-12.json"));
+});
+test("five years: home reads only two months; calendar, full report and return release cold history", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const d = device(),
+    w = uid(),
+    path = (m) => "Daylight/devices/" + w + "/history/" + m + ".json";
+  for (let i = 0; i < 60; i++) {
+    const m = monthStart(date, -i).slice(0, 7);
+    d.files.set(
+      path(m),
+      JSON.stringify({
+        file: "history/" + m,
+        version: 3,
+        writer: w,
+        records: [{ kind: "mark", day: m + "-01", id: "h0", stage: 2, writer: w, at: T - i * 100 }],
+      }),
+    );
+  }
+  await d.j.setRange([]);
+  assert.equal(d.reads.length, 2);
+  assert.equal(d.j.count, 2);
+  assert.equal(d.writes.length, 0);
+  await d.j.setRange(["2021-06-01"]);
+  assert.equal(d.reads.length, 3);
+  assert.equal(d.j.snapshot(s).days["2021-06-01"].marks.h0, 2);
+  await d.j.setRange(null);
+  assert.equal(Object.keys(d.j.snapshot(s).days).length, 60);
+  await d.j.setRange([]);
+  assert.equal(d.j.count, 2);
+  assert.equal(d.reads.length, 60);
+  d.j.check(date, "h1", 2);
+  await d.j.reload();
+  assert.equal(d.writes.length, 1);
+  assert.ok(d.writes[0].endsWith("/history/2025-01.json"));
+});
+test("linked months, remote completion, stale active copy and reopen without loading every archive", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const a = device(),
+    b = device(),
+    id = a.j.createTodo("跨月任务");
+  const item = a.j.snapshot(s).todos[0];
+  a.j.saveFocus(uid(), { ...fresh("free", s), taskId: id, parts: { "2024-07-01": 18 * M } });
+  a.j.check("2023-02-01", "h0", 2);
+  await a.j.reload(true);
+  for (const [p, r] of a.files) b.files.set(p, r);
+  await b.j.setRange([]);
+  assert.equal(taskTime(b.j.snapshot(s), id, date).total, 18 * M);
+  assert.ok(!b.reads.some((p) => p.endsWith("2023-02.json")));
+  b.j.saveTodo(id, { ...item, completed: "2024-09-30" });
+  await b.j.reload(true);
+  const index = [...b.files.entries()].find(([p]) => !a.files.has(p) && p.endsWith("/todos.json"));
+  assert.ok(index);
+  assert.ok(!index[1].includes("跨月任务"));
+  assert.ok(JSON.parse(index[1]).closed[id]);
+  const archive = [...b.files.entries()].find(([p]) => p.endsWith("/2024-09.json"));
+  assert.equal(JSON.parse(archive[1]).records[0].task.title, "跨月任务");
+  a.files.set(...index);
+  const reader = a.open();
+  await reader.setRange([]);
+  assert.deepEqual(reader.snapshot(s).todos, []);
+  a.files.set(...archive);
+  await reader.setRange(null);
+  assert.equal(reader.snapshot(s).todos[0].completed, "2024-09-30");
+  reader.saveTodo(id, item);
+  await reader.reload(true);
+  await reader.setRange([]);
+  assert.equal(reader.snapshot(s).todos[0].completed, null);
+  assert.equal(taskTime(reader.snapshot(s), id, date).total, 18 * M);
+});
+test("a broken month is never overwritten; a foreign writer cannot inject events via a renamed shard", async () => {
+  const d = device();
+  d.j.check(date, "h0", 2);
+  await d.j.reload(true);
+  const [[path, raw]] = [...d.files];
+  const bad = path.replace("2025-01", "2025-02");
+  d.files.set(bad, raw);
+  await d.j.reload(true);
+  assert.ok(d.j.failed);
+  d.j.check("2025-02-03", "h1", 2);
+  await d.j.reload(true);
+  assert.equal(d.files.get(bad), raw);
+  assert.ok(d.j.pending);
+});
+test("deleting an old habit purges owned cold months without touching other writers", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const a = device(),
+    b = device();
+  a.j.check("2020-02-01", "h0", 2);
+  await a.j.reload(true);
+  const [[path, raw]] = [...a.files];
+  b.files.set(path, raw);
+  await b.j.setRange([]);
+  b.j.deleteHabit("h0");
+  await b.j.reload(true);
+  assert.equal(b.files.get(path), raw);
+  for (const [p, r] of b.files) a.files.set(p, r);
+  const reader = a.open();
+  await reader.setRange([]);
+  assert.deepEqual(JSON.parse(a.files.get(path)).records, []);
+  assert.equal(reader.pending, false);
+});
+
+test("a damaged archive keeps its body pending without blocking independent files or retiring a live task", async () => {
+  const d = device(),
+    id = d.j.createTodo("保留原文");
+  const task = d.j.snapshot(s).todos[0];
+  d.j.check(date, "h0", 2);
+  await d.j.reload(true);
+  const month = [...d.files.keys()].find((p) => p.endsWith("2025-01.json"));
+  const active = [...d.files.keys()].find((p) => p.endsWith("todos.json"));
+  const before = d.files.get(month);
+  d.files.set(month, "{");
+  d.j.saveTodo(id, { ...task, completed: date });
+  d.j.createTodo("新任务");
+  d.j.check("2025-02-02", "h0", 2);
+  await d.j.reload(true);
+  assert.ok(d.j.pending && d.j.failed);
+  assert.match(d.files.get(active), /保留原文/);
+  assert.match(d.files.get(active), /新任务/);
+  assert.ok([...d.files.keys()].some((p) => p.endsWith("2025-02.json")));
+  d.files.set(month, before);
+  await d.j.reload(true);
+  assert.ok(!d.j.pending && !d.j.failed);
+  assert.doesNotMatch(d.files.get(active), /保留原文/);
+  assert.match(d.files.get(month), /保留原文/);
 });

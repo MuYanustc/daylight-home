@@ -1,6 +1,20 @@
+import { annualPath, validMemoPath } from "./memo-format.ts";
 import { Modal, Notice } from "obsidian";
 import Daylight, { getJson } from "./main.ts";
-import { type Habit, type Todo, type Look, fresh, icons } from "./model.ts";
+import {
+  type Habit,
+  type Todo,
+  type Look,
+  fresh,
+  icons,
+  duration,
+  elapsed,
+  key,
+  pad,
+  taskTime,
+  reminderText,
+  visibleTodos,
+} from "./model.ts";
 import { searchCities } from "./weather.ts";
 import { el, btn, box } from "./dom.ts";
 
@@ -18,14 +32,55 @@ export function editTodo(p: Daylight, item: Todo) {
   field.maxLength = 240;
   field.value = item.title;
   field.setAttribute("aria-label", "待办内容");
+  let remindAt = item.remindAt;
+  if (!item.completed) {
+    const update = () => {
+      bell.lastElementChild!.textContent = remindAt ? reminderText(remindAt) : "设置提醒";
+    };
+    const bell = btn(
+      m.contentEl,
+      "设置提醒",
+      () =>
+        pickReminder(p, remindAt, (t) => {
+          remindAt = t;
+          update();
+        }),
+      "dh-soft",
+      "bell",
+    );
+    update();
+  }
   const row = box(m.contentEl, "dh-actions");
   const commit = (remove = false) => {
     const current = p.data.todos.find((t) => t.id === item.id);
-    if (!current || current.title !== item.title) {
+    if (
+      !current ||
+      current.title !== item.title ||
+      current.remindAt !== item.remindAt ||
+      current.completed !== item.completed
+    ) {
       new Notice("待办已在其他设备更新，请重新打开。");
     } else {
       if (!remove && !field.value.trim()) return field.focus();
-      p.history.saveTodo(item.id, remove ? null : { ...current, title: field.value.trim() });
+      if (remove && p.busy && p.timer.mode !== "break" && p.timer.taskId === item.id) {
+        m.close();
+        confirmSwitch(p, "删除待办并结束专注？", () => {
+          const latest = p.data.todos.find((t) => t.id === current.id);
+          if (
+            !latest ||
+            latest.title !== item.title ||
+            latest.remindAt !== item.remindAt ||
+            latest.completed !== item.completed
+          ) {
+            new Notice("待办已变更，请重新打开。");
+            return;
+          }
+          p.stop();
+          p.history.saveTodo(current.id, null);
+        });
+        return;
+      }
+      p.history.saveTodo(item.id, remove ? null : { ...current, title: field.value.trim(), remindAt });
     }
     m.close();
   };
@@ -65,15 +120,18 @@ export function confirmReset(p: Daylight, yes: () => void) {
     "dh-danger",
   );
 }
-function confirmHabitDeletion(p: Daylight, habit: Habit, after: () => void) {
+async function confirmHabitDeletion(p: Daylight, habit: Habit, after: () => void) {
+  const release = await p.fullHistory();
   const current = () => p.data.habits.find((h) => h.id === habit.id);
   const h = current();
   if (!h) {
+    release();
     new Notice("这个习惯已被删除。");
     after();
     return;
   }
   const m = modal(p, "永久删除习惯？");
+  m.onClose = release;
   const completedDays = () => Object.values(p.data.days).filter((d) => d.marks[habit.id] === 2).length;
   const count = completedDays();
   box(m.contentEl, "dh-delete-name", "「" + h.name + "」" + (h.archived ? "（已归档）" : ""));
@@ -286,7 +344,7 @@ export function settings(root: HTMLElement, p: Daylight) {
       s[mode] = Math.max(1, Math.min(180, Math.round(Number(field.value) || s[mode])));
       field.value = String(s[mode]);
       if (!p.busy) {
-        p.timer = fresh(p.timer.mode, s);
+        p.timer = { ...fresh(p.timer.mode, s), taskId: p.timer.taskId };
         p.persistTimer();
       }
       p.save();
@@ -294,6 +352,34 @@ export function settings(root: HTMLElement, p: Daylight) {
   }
   box(root, "dh-muted", "单次专注满 10 分钟才计入统计，暂停和休息不计入。");
   if (p.busy) box(root, "dh-muted", "修改时长会在下次计时生效。");
+  const chime = el(row("应用内通知提示音"), "input");
+  chime.type = "checkbox";
+  chime.checked = !!s.chime;
+  chime.onchange = () => {
+    s.chime = chime.checked;
+    if (s.chime) p.alerts.tone();
+    p.save();
+  };
+  box(root, "dh-muted", "提醒只在应用内显示。回到前台时会汇总错过的待办。");
+  const path = el(row("速记基础文件名"), "input", "dh-memo-path");
+  path.type = "text";
+  path.value = s.memoPath || "00_Inbox/灵感速记.md";
+  const memoHint = box(root, "dh-muted", "");
+  const updateHint = () => {
+    memoHint.textContent = "按年保存至 " + annualPath(path.value) + "。图片按月存放，达到 5 MB 时提示。";
+  };
+  updateHint();
+  path.onchange = () => {
+    const v = path.value.trim();
+    if (!validMemoPath(v)) {
+      path.value = s.memoPath || "00_Inbox/灵感速记.md";
+      new Notice("请输入库内的 Markdown 文件路径");
+      return;
+    }
+    s.memoPath = v;
+    updateHint();
+    p.save();
+  };
   const city = btn(root, "", () => weatherEditor(p, update), "dh-location", "cloud-sun");
   function update() {
     city.lastElementChild!.textContent = s.city?.name ?? "设置天气城市";
@@ -304,7 +390,7 @@ export function settings(root: HTMLElement, p: Daylight) {
   box(
     sync,
     "dh-muted",
-    "计时只在本机运行。达标专注、习惯打卡和待办内容保存在库内的 Daylight 文件夹，由坚果云同步。",
+    "计时只在本机运行。请同步整个 Daylight 文件夹。各设备单独写入，专注、打卡和已完成待办按月存放。",
   );
   const visibility = row("在文件列表中隐藏 Daylight 文件夹");
   sync.append(visibility);
@@ -372,4 +458,106 @@ export function settings(root: HTMLElement, p: Daylight) {
       );
     }
   }
+}
+
+export function confirmSwitch(p: Daylight, title: string, action: () => void) {
+  const old = p.timer;
+  const m = modal(p, title);
+  box(
+    m.contentEl,
+    "dh-muted",
+    elapsed(old, Date.now()) >= 600000
+      ? old.taskId
+        ? "本次专注将结束，已投入的时间会计入原任务。"
+        : "本次自由专注将结束，时长会计入统计。"
+      : "本次专注不足 10 分钟，现在结束将不计入统计。",
+  );
+  const row = box(m.contentEl, "dh-actions");
+  btn(row, "取消", () => m.close());
+  btn(
+    row,
+    "结束并继续",
+    () => {
+      m.close();
+      if (old === p.timer) action();
+    },
+    "dh-primary",
+  );
+}
+export function pickTask(p: Daylight) {
+  const m = modal(p, "关联待办");
+  const list = box(m.contentEl, "dh-target-list");
+  const option = (title: string, id?: string) => {
+    const b = btn(
+      list,
+      title,
+      () => {
+        m.close();
+        p.chooseTask(id);
+      },
+      "dh-select-task",
+      p.timer.taskId === id ? "check" : "circle-check",
+    );
+    b.setAttribute("aria-pressed", String(p.timer.taskId === id));
+  };
+  option("自由专注");
+  for (const t of visibleTodos(p.data.todos)) if (!t.completed) option(t.title, t.id);
+  const row = box(m.contentEl, "dh-compose");
+  const input = el(row, "input", "dh-new-todo");
+  input.placeholder = "新建并关联待办";
+  input.maxLength = 240;
+  input.setAttribute("aria-label", input.placeholder);
+  const create = () => {
+    if (!input.value.trim()) return input.focus();
+    const id = p.history.createTodo(input.value);
+    m.close();
+    p.chooseTask(id);
+  };
+  btn(row, "新建并关联", create, "dh-square", "plus", true);
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) create();
+  };
+}
+export function pickReminder(p: Daylight, at: number | undefined, save: (at?: number) => void) {
+  const m = modal(p, "设置提醒");
+  const now = new Date();
+  const choices = box(m.contentEl, "dh-time-grid");
+  const when = (days: number, h: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, h).getTime();
+  const use = (ms?: number) => {
+    if (ms !== undefined && (!Number.isFinite(ms) || ms <= Date.now())) {
+      error.textContent = "请选择未来的提醒时间";
+      return;
+    }
+    save(ms);
+    m.close();
+  };
+  for (const n of [10, 30, 60])
+    btn(choices, n === 60 ? "1 小时后" : n + " 分钟后", () => use(Date.now() + n * 60000), "dh-soft");
+  if (when(0, 20) > Date.now()) btn(choices, "今晚 20:00", () => use(when(0, 20)), "dh-soft");
+  btn(choices, "明早 09:00", () => use(when(1, 9)), "dh-soft");
+  btn(choices, "明晚 20:00", () => use(when(1, 20)), "dh-soft");
+  const label = el(m.contentEl, "label", "dh-muted", "自定义日期和时间");
+  const field = el(label, "input", "dh-name");
+  field.type = "datetime-local";
+  const d = new Date(at && at > Date.now() ? at : Date.now() + 3600000);
+  field.value = key(d) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  const error = box(m.contentEl, "dh-sync-alert");
+  const row = box(m.contentEl, "dh-actions");
+  if (at) btn(row, "取消提醒", () => use(), "dh-danger dh-delete-todo");
+  btn(row, "确定", () => use(new Date(field.value).getTime()), "dh-primary");
+}
+export function timeDetail(p: Daylight, task: Todo) {
+  const m = modal(p, "专注时间");
+  box(m.contentEl, "dh-task-detail", task.title);
+  const time = taskTime(p.data, task.id);
+  for (const [title, ms] of [
+    ["今日", time.today],
+    ["累计", time.total],
+  ] as const) {
+    const r = box(m.contentEl, "dh-option");
+    el(r, "span", "", title);
+    el(r, "strong", "", duration(ms));
+  }
+  box(m.contentEl, "dh-muted", "统计已结束且满 10 分钟的专注。");
 }

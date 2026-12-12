@@ -59,10 +59,11 @@ try {
   assert.equal(await page.locator(".dh-clock").textContent(), "05:00");
   await click("跳过休息");
   await click("上个月");
+  const editable = await page.locator(".dh-mark:enabled").count();
+  assert.ok(editable > 0);
   await click("下个月");
-  await click("下个月");
-  await click("下个月");
-  assert.equal(await page.locator(".dh-mark:enabled").count(), 0);
+  assert.ok(await btn("下个月").isDisabled());
+  assert.equal(await page.locator(".dh-mark:enabled").count(), editable);
   await click("今天");
   await click("添加习惯");
   await page.getByLabel("习惯名称").fill("散步");
@@ -149,11 +150,12 @@ try {
   assert.equal(await week.locator(".dh-week .dh-count").nth(1).textContent(), "0");
   assert(await week.getByRole("button", { name: "运动 2026-12-13 未完成" }).isDisabled());
   await press("2026-12-06");
-  await press("阅读 2026-12-06 未完成");
+  assert.equal(await week.locator('.dh-mark[aria-label*="2026-12-06"]').count(), 0);
   await press("今天");
   for (const n of ["07", "08", "09", "11", "12"]) await press("阅读 2026-12-" + n + " 未完成");
-  for (const n of ["07", "08", "09", "10", "11", "12", "13"]) {
-    await press("选择 2026-12-" + n);
+  for (const n of ["07", "08", "09", "10", "11", "12"]) {
+    await press("2026-12-" + n);
+    assert.equal(await week.locator(".dh-col.dh-active").textContent(), "六");
     assert.equal(await best(), "3");
   }
   await press("运动 2026-12-08 未完成");
@@ -163,9 +165,16 @@ try {
   await press("阅读 2026-12-10 已完成");
   assert.equal(await best(), "3");
   await press("2026-12-06");
-  assert.equal(await best(), "1");
-  await press("2026-12-14");
-  assert.equal(await best(), "0");
+  assert.equal(await best(), "3");
+  assert.ok(await week.getByRole("button", { name: "2026-12-14" }).isDisabled());
+  await press("上个月");
+  await press("运动 2026-12-08 已完成");
+  assert.equal(await week.locator(".dh-col.dh-active").textContent(), "六");
+  assert.equal(
+    await week.locator(".dh-date[aria-pressed=true]").getAttribute("aria-label"),
+    "2026-11-06",
+  );
+  assert.equal(await best(), "3");
   await week.close();
   console.log("Weekly best remains stable across selection and unrelated check-ins, updates on edits.");
   assert.deepEqual(errors, []);
