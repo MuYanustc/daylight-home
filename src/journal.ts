@@ -1,146 +1,143 @@
 import type { App } from "obsidian";
 import {
-  type Timer,
-  type Mode,
+  type Data,
+  type Habit,
   type Settings,
-  banked,
-  finish,
+  type Stage,
+  type Timer,
   initial,
-  fresh,
-  elapsed,
+  icons,
+  key,
+  date,
+  mark,
+  qualifies,
+  banked,
+  MIN_FOCUS_MS,
 } from "./model.ts";
+import { type Frame, decode as decodeOld, project } from "./legacy.ts";
 
-// Nutstore synchronizes regular vault files, but may exclude .obsidian/plugins.
-// A writer only updates its own file. A session keeps its ID across handoffs.
+// Keep the live timer in local storage. Only history changes can enter this journal.
 const DIR = "Daylight",
-  CACHE = "daylight-home-journal-v1";
+  CACHE = "daylight-home-history-v2";
 const ID = /^[a-f0-9]{24}$/;
-export const timerFile = (path: string) => /^Daylight\/timer-[0-9a-f]{24}\.json$/.test(path);
+export const historyFile = (path: string) => /^Daylight\/(timer|history)-[a-f0-9]{24}\.json$/.test(path);
 export function uid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(12)), (v) =>
     v.toString(16).padStart(2, "0"),
   ).join("");
 }
-export type Phase = "live" | "saved" | "discarded";
-export interface Frame {
-  id: string;
-  writer: string;
-  at: number;
-  phase: Phase;
-  timer: Timer;
-  next: Mode;
-}
-interface Journal {
-  version: 1;
-  writer: string;
-  records: Frame[];
-}
+type Event =
+  | { kind: "focus"; id: string; parts: Timer["parts"]; round: boolean }
+  | { kind: "habit"; habit: Habit }
+  | { kind: "mark"; day: string; id: string; stage: Stage }
+  | { kind: "legacy"; day: string; ms: number; rounds: number };
+type Item = Event & { at: number; writer: string };
 interface Local {
   writer: string;
-  pending: Frame[];
+  pending: Item[];
+  migrated?: boolean;
 }
-const validMode = (m: Mode) => ["break", "free", "focus"].includes(m);
-const validTime = (n: number) => Number.isSafeInteger(n) && n >= 0 && n < 8640000000000000;
-function valid(r: Frame, writer: string) {
-  const t = r?.timer;
-  return (
-    r?.writer === writer &&
-    ID.test(r.id) &&
-    validTime(r.at) &&
-    r.at <= Date.now() + 86400000 &&
-    ["live", "saved", "discarded"].includes(r.phase) &&
-    validMode(r.next) &&
-    t &&
-    validMode(t.mode) &&
-    (t.mode === "free"
-      ? t.limit === 0
-      : Number.isSafeInteger(t.limit) && t.limit >= 60000 && t.limit <= 10800000) &&
-    (t.start === null || (r.phase === "live" && validTime(t.start) && t.start <= r.at)) &&
-    t.parts &&
-    typeof t.parts === "object" &&
-    !Array.isArray(t.parts) &&
-    Object.entries(t.parts).every(
-      ([k, n]) => /^\d{4}-\d\d-\d\d$/.test(k) && Number.isSafeInteger(n) && n > 0 && n <= 2 * 86400000,
-    ) &&
-    (!t.limit || banked(t) <= t.limit)
-  );
-}
-function decode(raw: string, path: string): Journal {
-  const j: Journal = JSON.parse(raw);
+const fileName = (writer: string) => DIR + "/history-" + writer + ".json";
+const validDay = (v: string) =>
+  typeof v === "string" && v >= "1900-01-01" && /^\d{4}-\d\d-\d\d$/.test(v) && key(date(v)) === v;
+const validHabit = (id: string) => typeof id === "string" && /^h[a-zA-Z0-9_-]{1,64}$/.test(id);
+function valid(e: Item, writer: string) {
   if (
-    j?.version !== 1 ||
-    !ID.test(j.writer) ||
-    path !== fileName(j.writer) ||
-    !Array.isArray(j.records) ||
-    !j.records.every((r) => valid(r, j.writer))
+    !e ||
+    e.writer !== writer ||
+    !Number.isSafeInteger(e.at) ||
+    e.at < 0 ||
+    e.at > Date.now() + 86400000
   )
-    throw Error("Invalid Daylight journal");
-  return j;
-}
-const fileName = (writer: string) => DIR + "/timer-" + writer + ".json";
-const priority = (r: Frame) => (r.phase === "live" ? 0 : 1);
-function compare(a: Frame, b: Frame) {
-  return (
-    a.at - b.at ||
-    priority(a) - priority(b) ||
-    (a.writer > b.writer ? 1 : a.writer < b.writer ? -1 : 0) ||
-    (a.id > b.id ? 1 : a.id < b.id ? -1 : 0)
-  );
-}
-function winners(records: Frame[]) {
-  const ids = new Map<string, Frame>();
-  for (const r of records) {
-    const prev = ids.get(r.id);
-    // A stale device cannot reopen a session that another device has closed.
-    if (!prev || (priority(r) - priority(prev) || compare(r, prev)) > 0) ids.set(r.id, r);
+    return false;
+  switch (e.kind) {
+    case "habit":
+      return (
+        validHabit(e.habit?.id) &&
+        typeof e.habit.name === "string" &&
+        e.habit.name.length > 0 &&
+        e.habit.name.length <= 100 &&
+        icons.includes(e.habit.icon) &&
+        (e.habit.archived === undefined || typeof e.habit.archived === "boolean")
+      );
+    case "mark":
+      return validHabit(e.id) && validDay(e.day) && [0, 1, 2].includes(e.stage);
+    case "legacy":
+      return (
+        validDay(e.day) &&
+        Number.isSafeInteger(e.ms) &&
+        e.ms >= MIN_FOCUS_MS &&
+        Number.isSafeInteger(e.rounds) &&
+        e.rounds >= 0
+      );
+    case "focus":
+      return (
+        typeof e.id === "string" &&
+        ID.test(e.id) &&
+        typeof e.round === "boolean" &&
+        e.parts &&
+        typeof e.parts === "object" &&
+        !Array.isArray(e.parts) &&
+        Object.entries(e.parts).every(
+          ([d, n]) => validDay(d) && Number.isSafeInteger(n) && n > 0 && n <= 2 * 86400000,
+        ) &&
+        Object.values(e.parts).reduce((a, b) => a + b, 0) >= MIN_FOCUS_MS
+      );
+    default:
+      return false;
   }
-  return [...ids.values()].sort(compare);
 }
-export const copyTimer = (t: Timer): Timer => ({ ...t, parts: { ...t.parts } });
-export function due(t: Timer, now: number) {
-  return t.start !== null && t.limit > 0 && elapsed(t, now) >= t.limit;
+function decode(raw: string, path: string): Item[] {
+  const j = JSON.parse(raw);
+  if (
+    j?.version !== 2 ||
+    !ID.test(j.writer) ||
+    fileName(j.writer) !== path ||
+    !Array.isArray(j.records) ||
+    !j.records.every((r: Item) => valid(r, j.writer))
+  )
+    throw Error("Invalid history");
+  return j.records;
 }
-// Completion follows the absolute deadline. No auto-write from a sleeping device
-// can overwrite a pause issued on a different device.
-export function project(records: Frame[], s: Settings, now: number) {
-  const all = winners(records),
-    last = all[all.length - 1] as Frame | undefined;
-  const summary = initial();
-  summary.settings = s;
-  let current = fresh("focus", s),
-    active: string | undefined;
-  for (let i = 0; i < all.length; i++) {
-    const r = all[i],
-      t = copyTimer(r.timer);
-    // Don't settle an abandoned timer over a second device's new session.
-    const until = Math.min(now, all[i + 1]?.at ?? now);
-    if (r.phase === "saved" || (r.phase === "live" && due(t, until))) {
-      current = finish(t, summary, until);
-    } else if (r.phase === "discarded") current = fresh(r.next, s);
-    else if (r === last) {
-      current = t;
-      active = r.id;
-    }
+function identity(e: Item) {
+  switch (e.kind) {
+    case "habit":
+      return "h:" + e.habit.id;
+    case "mark":
+      return "m:" + e.id + ":" + e.day;
+    case "legacy":
+      return "d:" + e.day;
+    case "focus":
+      return "f:" + e.id;
   }
-  return {
-    current,
-    active,
-    days: summary.days,
-    latest: last,
-    stamp: last ? [last.id, last.writer, last.at, active ?? "ended"].join(":") : "",
-  };
 }
-
-export class TimerJournal {
+function winners(entries: Item[]) {
+  const byId = new Map<string, Item>();
+  for (const e of entries) {
+    const k = identity(e),
+      prev = byId.get(k);
+    // 0.1 stored daily aggregates without IDs. Never add copies of the same day.
+    if (
+      !prev ||
+      (e.kind === "legacy" && prev.kind === "legacy"
+        ? (e.ms - prev.ms || e.rounds - prev.rounds) > 0
+        : e.at > prev.at || (e.at === prev.at && e.writer > prev.writer))
+    )
+      byId.set(k, e);
+  }
+  return [...byId.values()];
+}
+export class History {
+  private app: App;
+  private changed: () => void;
+  private warning: (message: string) => void;
   private local: Local;
-  private files = new Map<string, Frame[]>();
+  private files = new Map<string, Item[]>();
+  private old = new Map<string, Frame[]>();
   private seen = new Map<string, string>();
   private task = Promise.resolve();
   private lastAt = 0;
   private closed = false;
-  private app: App;
-  private changed: () => void;
-  private warning: (message: string) => void;
   private warned = false;
   private unreadable = false;
   get pending() {
@@ -150,13 +147,7 @@ export class TimerJournal {
     return this.warned;
   }
   get count() {
-    return this.files.size;
-  }
-  private latest?: Frame;
-  get lastAction() {
-    if (!this.latest) return "";
-    const who = this.latest.writer === this.local.writer ? "本机" : "其他设备";
-    return "上次操作来自" + who + "，时间为 " + new Date(this.latest.at).toLocaleString() + "。";
+    return this.files.size + this.old.size;
   }
   constructor(app: App, changed: () => void, warning: (s: string) => void) {
     this.app = app;
@@ -164,31 +155,89 @@ export class TimerJournal {
     this.warning = warning;
     this.local = app.loadLocalStorage(CACHE) ?? { writer: uid(), pending: [] };
     if (!ID.test(this.local.writer) || !Array.isArray(this.local.pending))
-      throw Error("Invalid local timer cache");
-    this.lastAt = this.local.pending.reduce((n, r) => Math.max(n, r.at), 0);
-    this.persist();
+      throw Error("Invalid local history");
+    this.lastAt = this.local.pending.reduce((n, e) => Math.max(n, e.at), 0);
   }
   private persist() {
     this.app.saveLocalStorage(CACHE, this.local);
   }
-  snapshot(s: Settings, now = Date.now()) {
-    const entries = [...this.files.values()].flat().concat(this.local.pending);
-    const state = project(entries, s, now);
-    this.latest = state.latest;
-    this.lastAt = Math.max(this.lastAt, state.latest?.at ?? 0);
-    return state;
+  // Import 0.1 data once per installation. Its low priority lets later corrections win.
+  migrate(data: Data) {
+    if (this.local.migrated) return;
+    const seed: Event[] = [];
+    const defaults = initial().habits;
+    for (const h of data.habits)
+      if (!defaults.some((x) => x.id === h.id && x.icon === h.icon && x.name === h.name && !h.archived))
+        seed.push({ kind: "habit", habit: { ...h } });
+    for (const [day, d] of Object.entries(data.days)) {
+      if (d.ms >= MIN_FOCUS_MS) seed.push({ kind: "legacy", day, ms: d.ms, rounds: d.rounds });
+      for (const [id, stage] of Object.entries(d.marks)) seed.push({ kind: "mark", day, id, stage });
+    }
+    this.local.migrated = true;
+    const safe = seed.filter((e) => valid({ ...e, writer: this.local.writer, at: 1 }, this.local.writer));
+    if (safe.length !== seed.length)
+      this.warning("部分旧数据格式异常，已跳过。原始数据仍保留在插件目录。");
+    if (safe.length) this.add(safe, true);
+    else this.persist();
   }
-  record(id: string, t: Timer, phase: Phase, next: Mode = t.mode, now = Date.now()) {
-    this.lastAt = Math.max(now, this.lastAt + 1);
-    const frame: Frame = {
-      id,
-      writer: this.local.writer,
-      at: this.lastAt,
-      phase,
-      next,
-      timer: copyTimer(t),
+  snapshot(settings: Settings) {
+    const entries = winners([...this.files.values()].flat().concat(this.local.pending));
+    const data = initial();
+    data.settings = settings;
+    const habits = new Map(data.habits.map((h) => [h.id, h]));
+    const legacy = [...this.old.values()].flat();
+    if (legacy.length) data.days = project(legacy, settings, Date.now());
+    const add = (d: string, ms: number, rounds: number) => {
+      const entry = (data.days[d] ??= { ms: 0, rounds: 0, marks: {} });
+      entry.ms += ms;
+      entry.rounds += rounds;
     };
-    this.local.pending = winners([...this.local.pending, frame]);
+    for (const e of entries) {
+      this.lastAt = Math.max(this.lastAt, e.at);
+      switch (e.kind) {
+        case "focus": {
+          const last = Object.keys(e.parts).sort().pop();
+          for (const [d, ms] of Object.entries(e.parts)) add(d, ms, Number(e.round && d === last));
+          break;
+        }
+        case "legacy":
+          add(e.day, e.ms, e.rounds);
+          break;
+        case "habit":
+          habits.set(e.habit.id, { ...e.habit });
+          break;
+        case "mark":
+          mark(data, e.day, e.id, e.stage);
+          break;
+      }
+    }
+    data.habits = [...habits.values()].sort(
+      (a, b) => a.id.length - b.id.length || a.id.localeCompare(b.id),
+    );
+    return data;
+  }
+  saveFocus(id: string, t: Timer) {
+    if (t.start !== null || !qualifies(t)) return;
+    this.add([
+      { kind: "focus", id, parts: { ...t.parts }, round: t.mode === "focus" && banked(t) >= t.limit },
+    ]);
+  }
+  edit(h: Habit) {
+    this.add([
+      { kind: "habit", habit: { id: h.id, name: h.name, icon: h.icon, archived: !!h.archived } },
+    ]);
+  }
+  check(day: string, id: string, stage: Stage) {
+    this.add([{ kind: "mark", day, id, stage }]);
+  }
+  private add(events: Event[], seed = false) {
+    const batch = events.map((e) => ({
+      ...e,
+      writer: this.local.writer,
+      at: seed ? 1 : (this.lastAt = Math.max(this.lastAt + 1, Date.now())),
+    }));
+    if (!batch.every((e) => valid(e, this.local.writer))) throw Error("Invalid history entry");
+    this.local.pending = winners([...this.local.pending, ...batch]);
     this.persist();
     this.changed();
     void this.queue(false, false);
@@ -210,7 +259,7 @@ export class TimerJournal {
       })
       .catch(() => {
         if (!this.closed && !this.warned)
-          this.warning("计时文件读写失败，已保留本机记录。请检查 Daylight 文件夹。");
+          this.warning("历史文件读写失败，已保留本机记录。请检查 Daylight 文件夹。");
         this.warned = true;
         if (!this.closed) this.changed();
       });
@@ -222,7 +271,7 @@ export class TimerJournal {
       this.unreadable = false;
       return false;
     }
-    const paths = (await adapter.list(DIR)).files.filter(timerFile);
+    const paths = (await adapter.list(DIR)).files.filter(historyFile);
     let changed = false,
       bad = false;
     for (const path of paths) {
@@ -231,10 +280,17 @@ export class TimerJournal {
         if (!meta) continue;
         const marker = meta.mtime + ":" + meta.size;
         if (!force && this.seen.get(path) === marker) continue;
-        const j = decode(await adapter.read(path), path);
+        const content = await adapter.read(path);
+        if (path.startsWith("Daylight/timer-")) {
+          this.old.set(path, decodeOld(content, path).records);
+          this.seen.set(path, marker);
+          changed = true;
+          continue;
+        }
+        const records = decode(content, path);
         // Sync can temporarily deliver an older revision of a file.
         const prev = this.files.get(path) ?? [];
-        const merged = winners([...prev, ...j.records]);
+        const merged = winners([...prev, ...records]);
         if (
           !this.files.has(path) ||
           merged.length !== prev.length ||
@@ -249,7 +305,7 @@ export class TimerJournal {
       }
     }
     this.unreadable = bad;
-    if (bad && !this.warned && !this.closed) this.warning("有计时文件暂时无法读取，稍后自动重试。");
+    if (bad && !this.warned && !this.closed) this.warning("有历史文件暂时无法读取，稍后自动重试。");
     return changed;
   }
   private async flush() {
@@ -265,21 +321,21 @@ export class TimerJournal {
         if (!(await vault.adapter.exists(DIR))) throw e;
       }
     }
-    const encode = (old: Frame[]) =>
+    const encode = (old: Item[]) =>
       JSON.stringify({
-        version: 1,
+        version: 2,
         writer,
         records: winners([...(this.files.get(path) ?? []), ...old, ...batch]),
       });
     const file = vault.getFileByPath(path);
     let raw: string;
-    if (file) raw = await vault.process(file, (existing) => encode(decode(existing, path).records));
+    if (file) raw = await vault.process(file, (existing) => encode(decode(existing, path)));
     else {
       if (await vault.adapter.exists(path)) throw Error("Waiting for vault index");
       raw = encode([]);
       await vault.create(path, raw);
     }
-    this.files.set(path, decode(raw, path).records);
+    this.files.set(path, decode(raw, path));
     this.local.pending = this.local.pending.filter((r) => !batch.includes(r));
     this.persist();
     return true;

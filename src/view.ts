@@ -1,3 +1,4 @@
+import { Report } from "./board.ts";
 import type Daylight from "./main.ts";
 import {
   type Habit,
@@ -10,7 +11,6 @@ import {
   elapsed,
   icons,
   key,
-  mark,
   monthStart,
   shift,
   streak,
@@ -29,6 +29,7 @@ export class Dashboard {
   p: Daylight;
   selected = key();
   board = false;
+  private report = new Report();
   private rendered = false;
   private lastMode?: Mode;
   private lastBoard?: boolean;
@@ -42,8 +43,10 @@ export class Dashboard {
   get habits() {
     return this.p.data.habits.filter((h) => !h.archived);
   }
-  get future() {
-    return this.selected > key();
+  openReport() {
+    this.board = true;
+    this.render();
+    this.root.querySelector(".dh-habits")?.scrollIntoView({ block: "start" });
   }
   render() {
     const r = this.root;
@@ -162,7 +165,7 @@ export class Dashboard {
       "dh-caption",
       t.mode === "break" ? "放松一下" : t.mode === "free" ? "自由专注" : "第 " + (rounds + 1) + " 个番茄",
     );
-    if (p.journal.failed) box(card, "dh-sync-alert", "计时文件读写异常，正在重试");
+    if (p.history.failed) box(card, "dh-sync-alert", "历史文件读写异常，正在重试");
     this.paintTime();
     const controls = box(card, "dh-controls");
     const primary = running ? "暂停" : p.busy ? "继续" : t.mode === "break" ? "开始休息" : "开始专注";
@@ -222,14 +225,9 @@ export class Dashboard {
     const card = box(parent, "dh-card dh-habits"),
       head = box(card, "dh-heading");
     const title = box(head, "dh-title");
-    el(title, "h2", "", "习惯");
+    el(title, "h2", "", this.board ? "统计看板" : "习惯");
     const start = weekStart(this.selected);
-    const range = this.board
-      ? this.selected === key()
-        ? "今天"
-        : md(this.selected)
-      : md(start) + " – " + md(shift(start, 6));
-    el(title, "span", "dh-muted", range);
+    if (!this.board) el(title, "span", "dh-muted", md(start) + " – " + md(shift(start, 6)));
     const tools = box(head, "dh-tools"),
       switcher = box(tools, "dh-segment");
     for (const [i, label] of ["周视图", "看板"].entries()) {
@@ -242,12 +240,15 @@ export class Dashboard {
     }
     this.lastBoard = this.board;
     btn(tools, "添加习惯", () => habitEditor(this.p), "dh-soft dh-square", "plus", true);
+    if (this.board) {
+      this.report.render(card, this.p.data, () => this.render());
+      return;
+    }
     if (!this.habits.length) {
       btn(card, "添加第一个习惯", () => habitEditor(this.p), "dh-empty", "plus");
       return;
     }
-    if (this.board) this.kanban(card);
-    else this.week(card, start);
+    this.week(card, start);
   }
   private habit(parent: HTMLElement, h: Habit) {
     const b = btn(
@@ -274,8 +275,7 @@ export class Dashboard {
     if (k > key()) return;
     this.selected = k;
     if (state === 2 && !this.board) this.marked = k + "-" + h.id;
-    mark(this.p.data, k, h.id, state);
-    this.p.save();
+    this.p.history.check(k, h.id, state);
   }
   private week(card: HTMLElement, start: string) {
     const grid = box(card, "dh-week"),
@@ -319,40 +319,5 @@ export class Dashboard {
       icon(end, "flame");
       el(end, "span", "", String(run));
     }
-  }
-  private kanban(card: HTMLElement) {
-    if (this.future) box(card, "dh-muted", "未来日期仅供查看，请选择今天或过去的日期打卡。");
-    const board = box(card, "dh-board"),
-      k = this.selected,
-      entry = day(this.p.data, k);
-    stages.forEach((stage, i) => {
-      const lane = box(board, "dh-lane dh-lane" + i);
-      const list = this.habits.filter((h) => (entry.marks[h.id] ?? 0) === i);
-      const title = box(lane, "dh-lanehead");
-      el(title, "span", "", stage);
-      el(title, "span", "", String(list.length));
-      for (const h of list) {
-        const item = box(lane, "dh-ticket");
-        this.habit(item, h);
-        if (i > 0)
-          btn(
-            item,
-            h.name + " 移到" + stages[i - 1],
-            () => this.change(h, k, (i - 1) as Stage),
-            "dh-square",
-            "chevron-left",
-            true,
-          ).disabled = this.future;
-        if (i < 2)
-          btn(
-            item,
-            h.name + " 移到" + stages[i + 1],
-            () => this.change(h, k, (i + 1) as Stage),
-            "dh-square",
-            i ? "check" : "chevron-right",
-            true,
-          ).disabled = this.future;
-      }
-    });
   }
 }

@@ -76,8 +76,14 @@ export class Plugin {
   registerEvent() {}
   app = {
     vault: new MemoryVault(),
-    loadLocalStorage: (k: string) => this.local.get(k),
-    saveLocalStorage: (k: string, v: any) => this.local.set(k, v),
+    loadLocalStorage: (k: string) =>
+      location.hash === "#test-sync"
+        ? JSON.parse(sessionStorage.getItem(k) ?? "null")
+        : this.local.get(k),
+    saveLocalStorage: (k: string, v: any) =>
+      location.hash === "#test-sync"
+        ? sessionStorage.setItem(k, JSON.stringify(v))
+        : this.local.set(k, v),
     workspace: {
       onLayoutReady: (fn: any) => fn(),
       getLeavesOfType: () => (this.panel ? [this.panel] : []),
@@ -104,15 +110,19 @@ export class Plugin {
     if (this.stored) return this.stored;
     const d = initial();
     d.settings.city = { name: "杭州 · 示例", lat: 30, lon: 120 };
-    for (let i = 0; i < 18; i++) {
+    if (location.hash === "#test-sync") return d;
+    for (let i = 0; i < 365; i++) {
       const k = shift(key(), -i);
-      if (i === 9 || i === 13) continue;
+      if (i === 9 || i === 13 || (i > 5 && ((i * 43 + 3) % 17 < 4 || i % 29 === 20))) continue;
       d.habits.forEach((h, j) => {
         if ((i + 3 * j) % 5 !== 2) mark(d, k, h.id, i === 0 && j === 1 ? 1 : 2);
       });
       const entry = day(d, k);
-      entry.rounds = 2 + (i % 3);
-      entry.ms = (entry.rounds * 25 + 12) * 60000;
+      entry.rounds =
+        i === 0
+          ? 2
+          : 1 + Math.floor(8 * Math.pow(Math.sin(i * 4.15) * 0.28 + Math.cos(i * 0.61) * 0.27 + 0.48, 2));
+      entry.ms = (entry.rounds * 25 + 12 + ((i * 17) % 25)) * 60000;
       d.days[k] = entry;
     }
     return d;

@@ -1,9 +1,9 @@
 {
   "id": "daylight-home",
   "name": "Daylight 主页",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAppVersion": "1.8.7",
-  "description": "通过库内文件跨设备接续番茄钟与正计时，在主页查看习惯看板、日历和天气。",
+  "description": "在主页计时、打卡，查看专注趋势、习惯连续天数和年度热力图，通过库内文件同步历史。",
   "author": "Muyan",
   "isDesktopOnly": false
 }

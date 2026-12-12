@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TimerJournal, project, uid, timerFile } from "../src/journal.ts";
-import { initial, elapsed, pause, fresh, finish } from "../src/model.ts";
+import { History, uid, historyFile } from "../src/journal.ts";
+import { initial, pause, fresh, finish } from "../src/model.ts";
 
 const T = new Date(2025, 0, 3, 10).getTime(),
   M = 60000,
@@ -40,7 +40,7 @@ function device() {
     },
     async create(path, raw) {
       if (this.readonly) throw Error("write failed");
-      assert(timerFile(path));
+      assert(historyFile(path));
       assert(!files.has(path));
       files.set(path, raw);
       this.writes++;
@@ -59,7 +59,7 @@ function device() {
     saveLocalStorage: (k, v) => local.set(k, structuredClone(v)),
   };
   const open = () =>
-    new TimerJournal(
+    new History(
       app,
       () => {},
       (msg) => errors.push(msg),
@@ -86,108 +86,118 @@ test("a short completed pomodoro still enters break without credit", () => {
   assert.equal(finish(timer, data, T + 20 * M).mode, "break");
   assert.deepEqual(data.days, {});
 });
-test("two vaults: delayed handoff, remote pause, resume, wake late and restart", async () => {
+import { statistics, run, activity } from "../src/stats.ts";
+function completed(id = uid(), ms = 10 * M) {
+  const t = start("free");
+  pause(t, T + ms);
+  return { id, t };
+}
+test("offline retry after restart and malformed history protection", async () => {
+  const d = device(),
+    { id, t } = completed();
+  d.vault.readonly = true;
+  d.j.saveFocus(id, t);
+  await d.j.reload(true);
+  assert(d.j.failed && d.j.pending);
+  d.j.close();
+  d.vault.readonly = false;
+  const j = d.open();
+  await j.reload(true);
+  assert.equal(j.snapshot(s).days[date].ms, 10 * M);
+  assert(!j.pending);
+  const [p, text] = [...d.files][0];
+  d.files.set(p, "{");
+  await j.reload(true);
+  j.check(date, "h0", 2);
+  await j.reload(true);
+  assert.equal(d.files.get(p), "{");
+  assert(j.pending && j.failed);
+  d.files.set(p, text);
+  await j.reload(true);
+  assert.equal(j.snapshot(s).days[date].marks.h0, 2);
+});
+test("distinct devices accumulate completed sessions, repeated transfers deduplicate and undo persists", async () => {
   const a = device(),
     b = device(),
-    id = uid();
-  a.j.record(id, start(), "live", "focus", T);
+    { id, t } = completed();
+  a.j.saveFocus(id, t);
+  a.j.saveFocus(id, t);
+  a.j.check(date, "h0", 2);
   await a.j.reload(true);
-  const [path, raw] = [...a.files][0];
-  b.files.set(path, raw);
+  b.j.saveFocus(uid(), t);
+  b.j.check(date, "h1", 2);
   await b.j.reload(true);
-  const seen = b.j.snapshot(s, T + 4 * M);
-  assert.equal(seen.active, id);
-  assert.equal(elapsed(seen.current, T + 4 * M), 4 * M);
-  pause(seen.current, T + 4 * M);
-  b.j.record(id, seen.current, "live", "focus", T + 4 * M);
+  for (const [p, r] of a.files) b.files.set(p, r);
   await b.j.reload(true);
-  // A projected completion is reversible when a delayed pause arrives.
-  assert.equal(a.j.snapshot(s, T + 30 * M).days[date].rounds, 1);
-  const [bp, br] = [...b.files].find(([p]) => p !== path);
-  a.files.set(bp, br);
-  await a.j.reload(true);
-  const paused = a.j.snapshot(s, T + 40 * M);
-  assert.deepEqual(paused.days, {});
-  assert.equal(paused.current.start, null);
-  assert.equal(elapsed(paused.current, T + 40 * M), 4 * M);
-  paused.current.start = T + 40 * M;
-  a.j.record(id, paused.current, "live", "focus", T + 40 * M);
-  await a.j.reload(true);
-  b.files.set(path, a.files.get(path));
+  const data = b.j.snapshot(s);
+  assert.equal(data.days[date].ms, 20 * M);
+  assert.deepEqual(data.days[date].marks, { h0: 2, h1: 2 });
+  b.j.check(date, "h0", 0);
   await b.j.reload(true);
-  assert.equal(b.j.snapshot(s, T + 61 * M - 1).active, id);
-  for (const d of [a, b]) {
-    const j = d.open();
-    await j.reload(true);
-    await j.reload(true);
-    const result = j.snapshot(s, T + 61 * M);
-    assert.equal(result.active, undefined);
-    assert.equal(result.current.mode, "break");
-    assert.deepEqual(result.days[date], { ms: 25 * M, rounds: 1, marks: {} });
-  }
-  b.files.set(path, raw);
-  await b.j.reload(true);
-  assert.equal(b.j.snapshot(s, T + 61 * M).days[date].rounds, 1);
-  assert.equal(a.vault.writes + b.vault.writes, 3);
-});
-test("manual save, repeated reads and reset do not duplicate or credit discarded time", async () => {
-  const a = device(),
-    id = uid(),
-    t = start("free");
-  a.j.record(id, t, "live", "free", T);
-  pause(t, T + 10 * M);
-  a.j.record(id, t, "saved", "free", T + 10 * M);
-  a.j.record(uid(), start("focus", T + 11 * M), "live", "focus", T + 11 * M);
-  await a.j.reload(true);
-  const state = a.j.snapshot(s, T + 23 * M);
-  a.j.record(state.active, fresh("focus", s), "discarded", "free", T + 23 * M);
-  await a.j.reload(true);
-  await a.j.reload(true);
-  const result = a.j.snapshot(s, T + 50 * M);
-  assert.equal(result.active, undefined);
-  assert.equal(result.current.mode, "free");
-  assert.deepEqual(result.days[date], { ms: 10 * M, rounds: 0, marks: {} });
-  assert.equal(a.files.size, 1);
-});
-test("offline queue survives restart, writes retry, malformed files remain intact", async () => {
-  const a = device(),
-    id = uid();
-  a.vault.readonly = true;
-  a.j.record(id, start(), "live", "focus", T);
-  await a.j.reload(true);
-  assert(a.j.failed && a.j.pending);
-  assert.equal(a.errors.length, 1);
-  a.j.close();
-  a.vault.readonly = false;
+  for (const [p, r] of b.files) a.files.set(p, r);
   const j = a.open();
   await j.reload(true);
-  assert(!j.failed && !j.pending);
-  assert.equal(j.snapshot(s, T + M).active, id);
-  const [path, raw] = [...a.files][0];
-  a.files.set(path, "{");
   await j.reload(true);
-  assert(j.failed);
-  const t = start();
-  pause(t, T + M);
-  j.record(id, t, "live", "focus", T + M);
-  await j.reload(true);
-  assert.equal(a.files.get(path), "{");
-  assert(j.pending);
-  a.files.set(path, raw);
-  await j.reload(true);
-  assert(!j.pending && !j.failed);
-  assert.equal(j.snapshot(s, T + M).current.start, null);
+  assert.deepEqual(j.snapshot(s).days[date], { ms: 20 * M, rounds: 0, marks: { h1: 2 } });
 });
-test("closed session beats stale resume regardless of delivery order", () => {
-  const live = { writer: uid(), id: uid(), phase: "live", timer: start(), next: "focus", at: T + 12 * M };
-  const saved = { ...structuredClone(live), phase: "saved", writer: uid(), at: T + 10 * M };
-  pause(saved.timer, T + 10 * M);
-  for (const records of [
-    [live, saved],
-    [saved, live, live],
-  ]) {
-    const out = project(records, s, T + 40 * M);
-    assert.equal(out.active, undefined);
-    assert.deepEqual(out.days[date], { ms: 10 * M, rounds: 0, marks: {} });
-  }
+test("legacy 0.1 summaries import once, retaining habits and ignoring short days", async () => {
+  const d = device(),
+    data = initial();
+  data.habits[0].name = "学习";
+  data.habits[1].archived = true;
+  data.days[date] = { ms: 5990, rounds: 0, marks: { h0: 2 } };
+  data.days["2025-01-02"] = { ms: 25 * M, rounds: 1, marks: {} };
+  d.j.migrate(data);
+  await d.j.reload(true);
+  const j = d.open();
+  j.migrate(data);
+  await j.reload(true);
+  assert.equal(d.vault.writes, 1);
+  const b = device();
+  for (const [p, r] of d.files) b.files.set(p, r);
+  b.j.migrate(data);
+  await b.j.reload(true);
+  const copy = b.j.snapshot(s);
+  assert.equal(copy.days[date].ms, 0);
+  assert.equal(copy.days[date].marks.h0, 2);
+  assert.equal(copy.habits[0].name, "学习");
+  assert(copy.habits[1].archived);
+  assert.equal(copy.days["2025-01-02"].ms, 25 * M);
+});
+test("0.2 files stay read-only and do not restart timers", async () => {
+  const d = device(),
+    writer = uid(),
+    path = "Daylight/timer-" + writer + ".json";
+  const frame = { id: uid(), writer, at: T, phase: "live", timer: start(), next: "focus" };
+  const raw = JSON.stringify({
+    version: 1,
+    writer,
+    records: [frame, { ...frame, id: uid(), timer: start("free", T + 30 * M), at: T + 30 * M }],
+  });
+  d.files.set(path, raw);
+  await d.j.reload(true);
+  assert.equal(d.j.snapshot(s).days[date].ms, 25 * M);
+  assert.equal(d.files.get(path), raw);
+  assert.equal(d.vault.writes, 0);
+});
+test("year boundaries, active-only mean, current streak and cumulative days are independent", () => {
+  const data = initial();
+  for (const k of ["2024-12-28", "2024-12-29", "2024-12-30", "2025-01-01", "2025-01-02"])
+    data.days[k] = { ms: 25 * M, rounds: 1, marks: { h0: 2 } };
+  const report = statistics(data, "今年", date);
+  assert.equal(report.all, 125 * M);
+  assert.equal(report.total, 50 * M);
+  assert.equal(report.daily.length, 3);
+  assert.equal(report.avg, 25 * M);
+  assert.equal(report.active, 2);
+  assert.equal(report.current, 2);
+  assert.equal(report.longest, 3);
+  assert.equal(report.habits[0].count, 5);
+  assert.equal(report.habits[0].selected, 2);
+  assert.equal(activity(data, "2025-01-02", "marks"), 1);
+  assert.equal(activity(data, "2025-01-02", "h0"), 1);
+  assert.deepEqual(run(["2025-01-01"], date), { current: 0, longest: 1 });
+  assert.equal(statistics(data, "近 7 天", date).daily.length, 7);
+  assert.equal(statistics(data, "近一年", date).daily.length, 365);
+  assert.equal(statistics(initial(), "全部", date).avg, 0);
 });

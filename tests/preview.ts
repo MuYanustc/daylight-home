@@ -20,4 +20,7 @@ void p.onload().then(() => {
     select.value = "android";
     select.dispatchEvent(new Event("change"));
   }
+  if (location.hash === "#stats") {
+    (p as any).panel.panel.openReport();
+  }
 });

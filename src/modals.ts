@@ -60,8 +60,7 @@ export function habitEditor(p: Daylight, h?: Habit) {
       actions,
       "归档",
       () => {
-        h.archived = true;
-        p.save();
+        p.history.edit({ ...h, archived: true });
         m.close();
       },
       "dh-danger",
@@ -76,9 +75,13 @@ export function habitEditor(p: Daylight, h?: Habit) {
       new Notice("已有同名习惯");
       return;
     }
-    if (h) Object.assign(h, { name, icon: selected });
-    else p.data.habits.push({ id: "h" + Date.now().toString(36), name, icon: selected });
-    p.save();
+    p.history.edit({
+      id:
+        h?.id ??
+        "h" + Date.now().toString(36) + "-" + crypto.getRandomValues(new Uint32Array(1))[0].toString(36),
+      name,
+      icon: selected,
+    });
     m.close();
   };
   btn(actions, "取消", () => m.close());
@@ -213,25 +216,29 @@ export function settings(root: HTMLElement, p: Daylight) {
   }
   update();
   const sync = box(root, "dh-sync");
-  el(sync, "strong", "", "多端计时");
-  box(sync, "dh-muted", "请用坚果云同步库内的 Daylight 文件夹。换设备时，先等待两端同步完成。");
+  el(sync, "strong", "", "历史同步");
+  box(
+    sync,
+    "dh-muted",
+    "计时只在本机运行。专注结束后，达标记录和习惯打卡保存在库内的 Daylight 文件夹，由坚果云同步。",
+  );
   const detail = box(sync, "dh-muted");
   detail.setAttribute("role", "status");
   const describe = () => {
-    detail.textContent = p.journal.failed
-      ? "计时文件读写失败。已保留本机更改，将自动重试。"
-      : p.journal.pending
-        ? "正在写入本机计时文件…"
-        : p.journal.count
-          ? "本地已读取 " + p.journal.count + " 份计时文件。" + p.journal.lastAction
-          : "首次开始计时后会自动创建文件。";
+    detail.textContent = p.history.failed
+      ? "历史文件读写失败。已保留本机更改，将自动重试。"
+      : p.history.pending
+        ? "正在写入本机历史文件…"
+        : p.history.count
+          ? "本地已读取 " + p.history.count + " 份历史文件。"
+          : "首次保存专注或修改习惯时自动创建文件。";
   };
   describe();
   btn(
     sync,
-    "重新读取本地计时文件",
+    "重新读取本地历史文件",
     async () => {
-      await p.journal.reload(true);
+      await p.history.reload(true);
       describe();
     },
     "dh-soft",
@@ -245,8 +252,7 @@ export function settings(root: HTMLElement, p: Daylight) {
         root,
         "恢复 " + h.name,
         () => {
-          delete h.archived;
-          p.save();
+          p.history.edit({ ...h, archived: false });
           root.replaceChildren();
           settings(root, p);
         },

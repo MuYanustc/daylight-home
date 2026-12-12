@@ -15,7 +15,7 @@ const bundle = await build({
   charset: "utf8",
 });
 const symbols = {};
-for (const name of "book-open dumbbell pen-line droplets moon footprints music leaf cloud-sun cloud-moon cloud-rain cloud-snow cloud-lightning cloud-fog cloud sun settings pause play square skip-forward rotate-ccw chevron-left chevron-right timer circle-check plus check minus flame map-pin archive-restore".split(
+for (const name of "book-open dumbbell pen-line droplets moon footprints music leaf cloud-sun cloud-moon cloud-rain cloud-snow cloud-lightning cloud-fog cloud sun settings pause play square skip-forward rotate-ccw chevron-left chevron-right timer calendar-days circle-check plus check minus flame map-pin archive-restore".split(
   " ",
 )) {
   symbols[name] = (await import("../node_modules/lucide/dist/esm/icons/" + name + ".js")).default;

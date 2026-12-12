@@ -33,9 +33,13 @@ try {
     await tap("保存");
     await tap("看板");
     await noScroll();
-    await tap("晨间散步与每日阅读·很长的习惯名称测试 移到进行中");
+    await tap("近 7 天");
+    await p.getByLabel("热力图指标").selectOption("marks");
+    await p.locator(".dh-heat-cell").last().tap();
     await noScroll();
-    await tap("晨间散步与每日阅读·很长的习惯名称测试 移到已完成");
+    await p
+      .locator(".dh-habits")
+      .screenshot({ path: "dist/phone-" + width + ".png", animations: "disabled" });
     await tap("周视图");
     await noScroll();
     await tap("开始专注");

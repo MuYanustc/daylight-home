@@ -101,6 +101,9 @@ export function elapsed(t: Timer, now: number) {
   const total = banked(t) + (t.start === null ? 0 : Math.max(0, now - t.start));
   return t.limit ? Math.min(total, t.limit) : total;
 }
+export function due(t: Timer, now: number) {
+  return t.start !== null && t.limit > 0 && elapsed(t, now) >= t.limit;
+}
 export function pause(t: Timer, now: number) {
   if (t.start === null) return;
   let cursor = t.start;
@@ -148,5 +151,7 @@ export function clock(ms: number, up = false) {
 export function duration(ms: number) {
   const m = Math.floor(ms / 60000);
   if (m === 0 && ms > 0) return "< 1 分钟";
-  return (m >= 60 ? Math.floor(m / 60) + " 小时 " : "") + (m % 60 || !m ? (m % 60) + " 分钟" : "").trim();
+  return (
+    (m >= 60 ? Math.floor(m / 60) + " 小时 " : "") + (m % 60 || !m ? (m % 60) + " 分钟" : "")
+  ).trim();
 }

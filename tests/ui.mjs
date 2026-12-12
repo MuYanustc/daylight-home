@@ -64,9 +64,18 @@ try {
   await click("添加习惯");
   await page.getByLabel("习惯名称").fill("散步");
   await click("保存");
+  await page.locator('.dh-mark:enabled[aria-label^="散步 "]').last().click();
   await click("看板");
-  await click("散步 移到进行中");
-  await click("散步 移到已完成");
+  await page.locator(".dh-report").waitFor();
+  assert.equal(await page.locator(".dh-heat-cell").count(), 365);
+  assert.match(await page.locator(".dh-stat-row").last().textContent(), /散步.*1 天/);
+  for (const period of ["近 7 天", "近 30 天", "今年", "近一年", "全部", "近 90 天"]) await click(period);
+  await page.getByLabel("热力图指标").selectOption("h0");
+  await page.locator(".dh-heat-cell").last().hover();
+  assert.match(await page.locator(".dh-legend").textContent(), /打卡/);
+  await page.locator(".dh-chart").press("End");
+  assert.match(await page.locator(".dh-readout").textContent(), /1 小时 2 分钟/);
+
   await click("周视图");
   assert.equal((await page.locator(".dh-week .dh-mark[data-stage='2']").count()) > 0, true);
   await click("编辑习惯 · 散步");
@@ -105,7 +114,12 @@ try {
     );
     await page.locator(".dh-page").screenshot({ path: "dist/theme.png", animations: "disabled" });
     await page.locator(".dh-habits").screenshot({ path: "dist/hover-light.png", animations: "disabled" });
+    await click("看板");
+    await page.mouse.move(0, 0);
+    await page.locator(".dh-habits").screenshot({ path: "dist/stats.png", animations: "disabled" });
     await click("深色");
+    await page.locator(".dh-habits").screenshot({ path: "dist/stats-dark.png", animations: "disabled" });
+    await click("周视图");
     await habit.hover();
     await page.locator(".dh-habits").screenshot({ path: "dist/hover-dark.png", animations: "disabled" });
     await page.emulateMedia({ reducedMotion: "reduce" });

@@ -35,47 +35,63 @@ try {
     await p.goto(pathToFileURL(resolve("dist/Daylight.html")).href + "#test-sync");
     await p.locator(".dh-clock").waitFor();
   }
-  const before = await summary(phone);
+  const files = (p) => p.evaluate(() => Array.from(window.testVault.files));
+  assert.deepEqual(await files(desktop), []);
+  await click(desktop, "看板");
+  assert.match(await desktop.locator(".dh-blank").textContent(), /没有专注/);
+  await click(desktop, "周视图");
   await click(desktop, "开始专注");
   await advance(4 * 60000);
-  await sync(desktop, phone);
-  assert.equal(await timer(phone), "21:00");
-  await click(phone, "主页设置");
-  assert.match(await phone.locator(".dh-sync").textContent(), /上次操作来自其他设备/);
-  await click(phone, "重新读取本地计时文件");
-  await click(phone, "关闭");
-  await click(phone, "暂停");
+  await click(desktop, "暂停");
   await advance(7 * 60000);
-  await sync(phone, desktop);
+  await desktop.reload();
+  await desktop.locator(".dh-clock").waitFor();
   assert.equal(await timer(desktop), "21:00");
   await click(desktop, "继续");
   await advance(6 * 60000);
-  await sync(desktop, phone);
-  assert.equal(await timer(phone), "15:00");
-  await click(phone, "结束并保存");
-  await sync(phone, desktop);
-  await sync(phone, desktop);
-  assert.match(before, /1 小时 2 分钟/);
-  for (const p of devices) {
-    assert.equal(await timer(p), "25:00");
-    assert.match(await summary(p), /1 小时 12 分钟/);
-  }
+  assert.deepEqual(await files(desktop), []);
+  assert.equal(await timer(phone), "25:00");
+  assert.equal(await timer(desktop), "15:00");
+  await click(desktop, "结束并保存");
+  const first = await files(desktop);
+  assert.equal(first.length, 1);
+  assert(!/phase|start|limit|city|settings/.test(first[0][1]));
+  await click(phone, "正计时");
   await click(phone, "开始专注");
-  await advance(599999);
-  await click(phone, "结束并保存");
-  await sync(phone, desktop);
-  for (const p of devices) assert.match(await summary(p), /1 小时 12 分钟/);
-  await click(desktop, "开始专注");
-  await advance(3000);
   await sync(desktop, phone);
+  await sync(desktop, phone);
+  await advance(12000);
+  assert.equal(await timer(phone), "00:12");
+  for (const p of devices) assert.match(await summary(p), /10 分钟/);
+  await click(phone, "结束并保存");
+  assert.deepEqual(await files(phone), first);
+  await click(desktop, "开始专注");
+  await advance(599999);
+  await click(desktop, "结束并保存");
+  assert.deepEqual(await files(desktop), first);
+  await click(desktop, "开始专注");
   await advance(26 * 60000);
+  await click(desktop, "添加习惯");
+  await desktop.getByLabel("习惯名称").fill("散步");
+  await click(desktop, "保存");
+  await click(desktop, "散步 2025-01-03 待完成");
+  await sync(desktop, phone);
   for (const p of devices) {
-    assert.equal(await timer(p), "05:00");
-    assert.match(await summary(p), /1 小时 37 分钟/);
+    assert.match(await summary(p), /35 分钟/);
+    await click(p, "看板");
+    assert.match(await p.locator(".dh-all").textContent(), /35 分钟/);
+    assert.match(await p.locator(".dh-stat-row").last().textContent(), /散步.*1 天/);
+    assert.equal(await p.locator(".dh-heat-cell").count(), 365);
   }
+  assert.equal(await timer(phone), "00:00");
+  assert.equal(await timer(desktop), "05:00");
+  await click(phone, "周视图");
+  await click(phone, "散步 2025-01-03 已完成");
+  await sync(phone, desktop);
+  assert.match(await desktop.locator(".dh-stat-row").last().textContent(), /散步.*0 天/);
   assert.deepEqual(errors, []);
   console.log(
-    "Desktop and touch browser handoff passed with simulated vault transfer, pause, resume, short session and sleep.",
+    "Two independent clocks, zero writes during focus, history-only transfer, graph reconstruction and undo passed.",
   );
 } finally {
   await browser.close();

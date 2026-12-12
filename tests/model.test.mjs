@@ -56,7 +56,7 @@ test("partial work counts, no full pomodoro, discard leaves no record", () => {
   assert.equal(clock(1), "00:01");
   assert.equal(clock(3600001, true), "01:00:00");
 });
-test("weekly grid and board share stages and streaks", () => {
+test("weekly check-ins and consecutive days", () => {
   const d = initial();
   const k = key();
   for (let i = 1; i < 4; i++) mark(d, shift(k, -i), "a", 2);
