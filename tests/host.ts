@@ -1,5 +1,5 @@
 // A minimal browser host for the real plugin view. Preview never reads the user's vault.
-import { initial, day, mark, key, shift } from "../src/model.ts";
+import { initial, key, shift } from "../src/model.ts";
 declare const symbols: Record<string, any>;
 export const Platform = { isMobile: true, isAndroidApp: false, isMacOS: false, isIosApp: false };
 export function setIcon(e: HTMLElement, name: string) {
@@ -180,29 +180,50 @@ export class Plugin {
   }
   async loadData() {
     if (this.stored) return this.stored;
-    const d = initial();
-    d.settings.city = { name: "杭州 · 示例", lat: 30, lon: 120 };
-    if (location.hash === "#test-sync") return d;
+    const { settings, habits } = initial();
+    settings.city = { name: "杭州 · 示例", lat: 30, lon: 120 };
+    this.stored = { settings };
+    if (location.hash === "#test-sync") return this.stored;
+    const writer = "d".repeat(24);
+    const months = new Map<string, object[]>();
+    const today = key();
+    let serial = 0;
     for (let i = 0; i < 365; i++) {
-      const k = shift(key(), -i);
       if (i === 9 || i === 13 || (i > 5 && ((i * 43 + 3) % 17 < 4 || i % 29 === 20))) continue;
-      d.habits.forEach((h, j) => {
-        if ((i + 3 * j) % 5 !== 2 && !(i === 0 && j === 1)) mark(d, k, h.id, 2);
+      const day = shift(today, -i);
+      const file = "history/" + day.slice(0, 7);
+      const records = months.get(file) ?? [];
+      months.set(file, records);
+      const at = new Date(day + "T00:00:00").getTime();
+      habits.forEach((h, j) => {
+        if ((i + 3 * j) % 5 !== 2 && !(i === 0 && j === 1))
+          records.push({ kind: "mark", writer, at, day, id: h.id, stage: 2 });
       });
-      const entry = day(d, k);
-      entry.rounds =
+      // The preview adds one more task-linked round today.
+      const rounds =
         i === 0
-          ? 2
+          ? 1
           : 1 +
             Math.floor(8 * Math.pow(Math.sin(i * 4.15) * 0.28 + Math.cos(i * 0.61) * 0.27 + 0.48, 2));
-      entry.ms = (entry.rounds * 25 + 12 + ((i * 17) % 25)) * 60000;
-      if (i === 0) {
-        entry.ms -= 25 * 60000;
-        entry.rounds--;
+      for (let r = 0; r <= rounds; r++) {
+        const round = r < rounds;
+        const minutes = round ? 25 : 12 + ((i * 17) % 25);
+        records.push({
+          kind: "focus",
+          writer,
+          at,
+          id: (++serial).toString(16).padStart(24, "0"),
+          parts: { [day]: minutes * 60000 },
+          round,
+        });
       }
-      d.days[k] = entry;
     }
-    return d;
+    for (const [file, records] of months)
+      this.app.vault.files.set(
+        "Daylight/devices/" + writer + "/" + file + ".json",
+        JSON.stringify({ version: 3, writer, file, records }),
+      );
+    return this.stored;
   }
   async saveData(d: any) {
     this.stored = d;

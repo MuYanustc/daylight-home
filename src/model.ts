@@ -30,7 +30,6 @@ export interface Habit {
 }
 export interface HabitTimeline {
   since?: string;
-  inferredArchive?: string;
   changes: Record<string, boolean>;
 }
 export interface Day {

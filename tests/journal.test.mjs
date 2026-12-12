@@ -158,45 +158,49 @@ test("distinct devices accumulate completed sessions, repeated transfers dedupli
   await j.reload(true);
   assert.deepEqual(j.snapshot(s).days[date], { ms: 20 * M, rounds: 0, marks: { h1: 2 } });
 });
-test("legacy 0.1 summaries import once, retaining habits and ignoring short days", async () => {
+test("only V3 device files are scanned, including after a full refresh", async () => {
   const d = device(),
-    data = initial();
-  data.habits[0].name = "学习";
-  data.habits[1].archived = true;
-  data.days[date] = { ms: 5990, rounds: 0, marks: { h0: 2 } };
-  data.days["2025-01-02"] = { ms: 25 * M, rounds: 1, marks: {} };
-  d.j.migrate(data);
+    writer = uid();
+  const paths = ["Daylight/timer-" + writer + ".json", "Daylight/history-" + writer + ".json"];
+  for (const path of paths) {
+    assert.equal(historyFile(path), false);
+    d.files.set(path, "{");
+  }
+  await d.j.reload(true);
+  assert.equal(d.j.count, 0);
+  assert.deepEqual(d.reads, []);
+  assert.equal(d.vault.writes, 0);
+  d.j.check(date, "h0", 2);
   await d.j.reload(true);
   const j = d.open();
-  j.migrate(data);
+  await j.setRange([date]);
+  await j.setRange(null);
   await j.reload(true);
-  assert.equal(d.vault.writes, 2);
-  const b = device();
-  for (const [p, r] of d.files) b.files.set(p, r);
-  b.j.migrate(data);
-  await b.j.reload(true);
-  const copy = b.j.snapshot(s);
-  assert.equal(copy.days[date].ms, 0);
-  assert.equal(copy.days[date].marks.h0, 2);
-  assert.equal(copy.habits[0].name, "学习");
-  assert(copy.habits[1].archived);
-  assert.equal(copy.days["2025-01-02"].ms, 25 * M);
+  assert.equal(j.count, 1);
+  assert.deepEqual(j.snapshot(s).days[date].marks, { h0: 2 });
+  assert.ok(d.reads.length && d.reads.every(historyFile));
+  for (const path of paths) assert.equal(d.files.get(path), "{");
+  assert.deepEqual(d.errors, []);
 });
-test("0.2 files stay read-only and do not restart timers", async () => {
-  const d = device(),
-    writer = uid(),
-    path = "Daylight/timer-" + writer + ".json";
-  const frame = { id: uid(), writer, at: T, phase: "live", timer: start(), next: "focus" };
-  const raw = JSON.stringify({
-    version: 1,
-    writer,
-    records: [frame, { ...frame, id: uid(), timer: start("free", T + 30 * M), at: T + 30 * M }],
-  });
-  d.files.set(path, raw);
+test("unknown V3 event types do not affect stats or disappear on a new write", async () => {
+  const d = device();
+  d.j.check(date, "h0", 2);
   await d.j.reload(true);
-  assert.equal(d.j.snapshot(s).days[date].ms, 25 * M);
-  assert.equal(d.files.get(path), raw);
-  assert.equal(d.vault.writes, 0);
+  const [[path, text]] = d.files;
+  const shard = JSON.parse(text);
+  const extra = { writer: shard.writer, kind: "extra", at: T, day: date, ms: 12 * M, rounds: 1 };
+  shard.records.push(extra);
+  d.files.set(path, JSON.stringify(shard));
+  const j = d.open();
+  await j.reload(true);
+  j.check(date, "h1", 2);
+  await j.reload(true);
+  assert.deepEqual(j.snapshot(s).days[date], { ms: 0, rounds: 0, marks: { h0: 2, h1: 2 } });
+  assert.deepEqual(
+    JSON.parse(d.files.get(path)).records.filter((e) => e.kind === "extra"),
+    [extra],
+  );
+  assert.deepEqual(d.errors, []);
 });
 test("year boundaries, active-only mean, current streak and cumulative days are independent", () => {
   const data = initial();
@@ -296,7 +300,7 @@ test("synced deletion wins over offline edits, compacts each writer once and sur
   assert.deepEqual(freshDevice.j.snapshot(s).habits, initial().habits);
   assert.deepEqual(freshDevice.j.snapshot(s).days, {});
 });
-test("a deletion with no file survives failed writes, pending marks, restart and legacy import", async () => {
+test("a deletion with no file survives failed writes, pending marks and restart", async () => {
   const d = device();
   d.vault.readonly = true;
   d.j.check(date, "h0", 2);
@@ -306,10 +310,6 @@ test("a deletion with no file survives failed writes, pending marks, restart and
   d.j.close();
   d.vault.readonly = false;
   const j = d.open();
-  const seed = initial();
-  seed.habits[0].name = "旧版";
-  seed.days[date] = { marks: { h0: 2 }, ms: 0, rounds: 0 };
-  j.migrate(seed);
   await j.reload(true);
   assert(!j.pending && !j.failed);
   assert.deepEqual(j.snapshot(s).days, {});
@@ -391,38 +391,27 @@ test("todo create, offline edit, sync, reopen, completion, undo and deletion are
   assert.equal(reopened.snapshot(s).days[date].marks.h0, 2);
 });
 
-test("legacy partial marks are unchecked on migration, sync and restart without losing adjacent records", async () => {
+test("only binary check-ins are valid and unsupported file versions cannot be overwritten", async () => {
   const d = device();
-  const data = initial();
-  data.days[date] = { ms: 0, rounds: 0, marks: { h0: 1, h1: 2 } };
-  d.j.migrate(data);
+  assert.throws(() => d.j.check(date, "h0", 1), /Invalid history entry/);
+  assert(!d.j.pending);
+  d.j.check(date, "h1", 2);
   await d.j.reload(true);
-  assert.deepEqual(d.j.snapshot(s).days[date].marks, { h1: 2 });
-  assert(![...d.files.values()].some((raw) => raw.includes('"stage":1')));
-  const writer = uid();
-  const record = { kind: "mark", id: "h0", day: date, writer, at: T, stage: 2 };
-  const path = "Daylight/history-" + writer + ".json";
-  const raw = JSON.stringify({
-    version: 2,
-    writer,
-    records: [record, { ...record, at: T + 1, stage: 1 }, { ...record, id: "h2" }],
-  });
+  const [[path, text]] = d.files;
+  const raw = JSON.stringify({ ...JSON.parse(text), version: 2 });
   d.files.set(path, raw);
-  await d.j.reload(true);
-  const snapshot = d.j.snapshot(s);
-  assert.deepEqual(snapshot.days[date].marks, { h1: 2, h2: 2 });
-  assert.equal(activity(snapshot, date, "marks"), 2);
-  assert.equal(statistics(snapshot, "全部", date).habits[0].longest, 0);
-  d.j.check(date, "h0", 2);
-  await d.j.reload(true);
-  assert.equal(d.j.snapshot(s).days[date].marks.h0, 2);
-  d.j.check(date, "h0", 0);
-  await d.j.reload(true);
-  const reopened = d.open();
-  await reopened.reload(true);
-  assert.deepEqual(reopened.snapshot(s).days[date].marks, { h1: 2, h2: 2 });
+  const j = d.open();
+  await j.reload(true);
+  assert(j.failed);
+  assert.deepEqual(j.snapshot(s).days, {});
+  j.check(date, "h0", 2);
+  await j.reload(true);
+  assert(j.pending);
   assert.equal(d.files.get(path), raw);
-  assert.deepEqual(d.errors, []);
+  d.files.set(path, text);
+  await j.reload(true);
+  assert(!j.pending && !j.failed);
+  assert.deepEqual(j.snapshot(s).days[date].marks, { h0: 2, h1: 2 });
 });
 
 test("task attribution survives renaming, midnight, retries, completion and sync", async () => {
@@ -496,33 +485,8 @@ test("the original roster survives later edits, archival, restore, late sync and
   await b.j.reload(true);
   assert.deepEqual(stamp(b.j, "2025-01-06"), [0, 3]);
   for (const raw of b.files.values())
-    assert.ok(!JSON.parse(raw).availability?.some((e) => e.id === h.id));
+    assert.ok(!JSON.parse(raw).records.some((e) => e.kind === "availability" && e.id === h.id));
   assert.deepEqual([...a.errors, ...b.errors], []);
-});
-test("an old archive survives restoration and a legacy id supplies its start", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: T });
-  const d = device(),
-    writer = uid(),
-    id = "h" + (T - 2 * 86400000).toString(36) + "-a2";
-  const habit = { id, icon: "book-open", name: "旧版习惯", archived: true };
-  d.files.set(
-    "Daylight/history-" + writer + ".json",
-    JSON.stringify({
-      version: 2,
-      writer,
-      records: [{ writer, kind: "habit", habit, at: T - 86400000 }],
-    }),
-  );
-  await d.j.reload(true);
-  d.j.edit({ ...habit, archived: false });
-  await d.j.reload(true);
-  const j = d.open();
-  await j.reload(true);
-  const data = j.snapshot(s);
-  assert.deepEqual(
-    ["2024-12-31", "2025-01-01", "2025-01-02", date].map((k) => habitDay(data, k).total),
-    [3, 4, 3, 4],
-  );
 });
 test("no active habits has a finite zero ratio, and explicit backfills count once", () => {
   const data = initial();

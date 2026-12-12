@@ -80,7 +80,6 @@ export default class Daylight extends Plugin {
       }
     };
   }
-  private original?: Data;
   summary(k: string) {
     return day(this.data, k);
   }
@@ -126,10 +125,9 @@ export default class Daylight extends Plugin {
     return !!this.activeId || this.timer.start !== null || banked(this.timer) > 0;
   }
   async onload() {
-    const saved: Data | null = await this.loadData();
+    const saved: Pick<Data, "settings"> | null = await this.loadData();
     this.disposed = false;
     this.alerts = new Alerts(this);
-    this.original = saved ?? initial();
     this.data = initial();
     this.data.settings = { ...initial().settings, ...saved?.settings };
     const stored = this.app.loadLocalStorage(TIMER);
@@ -144,7 +142,6 @@ export default class Daylight extends Plugin {
       (msg) => new Notice(msg),
     );
     await this.updateRange();
-    this.history.migrate(this.original);
     this.applyHistory();
     const schedule = (path: string) => {
       if (historyFile(path) || path === "Daylight") {
@@ -222,18 +219,18 @@ export default class Daylight extends Plugin {
     await this.writes;
     const data = await this.loadData();
     if (revision !== this.revision || this.disposed) return;
-    if (!data?.days || !data?.settings || !Array.isArray(data.habits)) return;
-    this.original = data;
+    if (!data?.settings || typeof data.settings !== "object" || Array.isArray(data.settings)) return;
     this.data.settings = { ...initial().settings, ...data.settings };
     this.updateExplorer();
-    if (!this.busy) this.timer = { ...fresh(this.timer.mode, data.settings), taskId: this.timer.taskId };
+    if (!this.busy)
+      this.timer = { ...fresh(this.timer.mode, this.data.settings), taskId: this.timer.taskId };
     this.cityChanged();
   }
   save() {
     this.revision++;
-    const snapshot = JSON.parse(JSON.stringify({ ...this.original, settings: this.data.settings }));
+    const settings = JSON.parse(JSON.stringify(this.data.settings));
     this.writes = this.writes
-      .then(() => this.saveData(snapshot))
+      .then(async () => this.saveData({ ...(await this.loadData()), settings }))
       .catch(() => {
         new Notice("Daylight 未能保存。请检查库的写入权限，再重试。");
       });
