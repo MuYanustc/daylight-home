@@ -175,6 +175,59 @@ try {
   console.log(
     "File Explorer hides the entire root folder only, updates immediately, and restores it on unload.",
   );
+  // Simulate a killed renderer by booting a fresh page with only its checkpoint.
+  const now = Date.now();
+  for (const [ms, mode] of [
+    [720000, "free"],
+    [599000, "focus"],
+    [1500000, "focus"],
+    [900000, "break"],
+  ]) {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    await page.addInitScript(
+      ({ now, ms, mode }) => {
+        sessionStorage.setItem(
+          "daylight-home-timer",
+          JSON.stringify({
+            session: "b".repeat(24),
+            mode,
+            parts: {},
+            limit: mode === "free" ? 0 : 1500000,
+            start: now - 3600000 - ms,
+            checkpoint: now - 3600000,
+          }),
+        );
+      },
+      { now, ms, mode },
+    );
+    await page.goto(pathToFileURL(resolve("dist/Daylight.html")).href + "#test-sync");
+    await page.locator(".dh-clock").waitFor();
+    assert.equal(
+      await page.evaluate(() => JSON.parse(sessionStorage.getItem("daylight-home-timer")).start),
+      null,
+    );
+    const records = (await files(page)).flatMap(([, raw]) => JSON.parse(raw).records);
+    assert.equal(
+      records.flatMap((e) => Object.values(e.parts)).reduce((a, b) => a + b, 0),
+      ms < 600000 || mode === "break" ? 0 : ms,
+    );
+    assert.equal(records.filter((e) => e.round).length, Number(ms === 1500000));
+    await page.close();
+  }
+  const quit = await browser.newPage();
+  await quit.clock.install({ time: new Date(2025, 0, 5, 14) });
+  await quit.clock.pauseAt(new Date(2025, 0, 5, 14, 1));
+  await quit.goto(pathToFileURL(resolve("dist/Daylight.html")).href + "#test-sync");
+  await click(quit, "开始专注");
+  await quit.clock.fastForward(12 * 60000);
+  assert.deepEqual(await files(quit), []);
+  const stamp = await quit.evaluate(() => JSON.parse(sessionStorage.getItem("daylight-home-timer")));
+  assert.equal(stamp.checkpoint - stamp.start, 720000);
+  await quit.evaluate(() => window.unloadDaylight());
+  await quit.waitForFunction(() => window.testVault.files.size === 1);
+  assert.equal(JSON.parse((await files(quit))[0][1]).records[0].parts["2025-01-05"], 720000);
+  console.log("Interrupted focus checkpoint, cutoff, break, completed round and unload passed.");
   assert.deepEqual(errors, []);
   console.log(
     "Two independent clocks, zero writes during focus, history-only transfer, graph reconstruction and undo passed.",

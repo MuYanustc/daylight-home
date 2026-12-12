@@ -107,8 +107,8 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$BUILD_COMMIT"
           if ! gh release view "$tag" --json tagName >/dev/null; then
             notes="在 Obsidian 的 BRAT 设置中添加 $GH_REPO，选择最新版本。手动升级时请保留 data.json 和 Daylight/ 历史目录。"
-            if [[ "$tag" == "0.5.1" ]]; then
-              notes="历史记录仅使用 V3 分月格式，移除旧日志读取、自动迁移和三态打卡兼容。升级前请先备份笔记库，所有设备一起更新。仅保存在旧文件中的记录和已导入的旧版按日专注汇总不再参与统计，原文件不会被自动删除。请保留 data.json 和整个 Daylight/ 目录。"
+            if [[ "$tag" == "0.5.2" ]]; then
+              notes="待办与灵感速记支持标题和正文，保存并待办可更新同一条任务。Windows 和 macOS 悬停预览，Android 轻点原位展开、长按编辑。修复切换平台后残留的悬停交互，优化手机键盘避让。计时进度默认每分钟在本机保存一次，可在设置里调整。意外退出后按最后保存的进度结算，单次满 10 分钟才计入。升级请保留 data.json 和 Daylight/ 目录。"
             fi
             gh release create "$tag" --verify-tag --title "Daylight $tag" \
               --notes "$notes" \

@@ -134,14 +134,18 @@ export default class Daylight extends Plugin {
     this.timer = stored?.parts ? stored : fresh(stored?.mode ?? "focus", this.data.settings);
     if (this.timer.start !== null || banked(this.timer) > 0 || stored?.session)
       this.activeId = stored?.session ?? uid();
-    if (this.activeId) this.persistTimer();
-    else this.timer = { ...fresh(this.timer.mode, this.data.settings), taskId: stored?.taskId };
+    if (!this.activeId)
+      this.timer = { ...fresh(this.timer.mode, this.data.settings), taskId: stored?.taskId };
     this.history = new History(
       this.app,
       () => this.applyHistory(),
       (msg) => new Notice(msg),
     );
     await this.updateRange();
+    if (this.timer.start !== null) {
+      const last = Number.isSafeInteger(stored.checkpoint) ? stored.checkpoint : this.timer.start;
+      this.endInterrupted(Math.max(this.timer.start, Math.min(Date.now(), last)), true);
+    }
     this.applyHistory();
     const schedule = (path: string) => {
       if (historyFile(path) || path === "Daylight") {
@@ -189,16 +193,41 @@ export default class Daylight extends Plugin {
     });
     this.registerInterval(window.setInterval(() => this.tick(), 1000));
     this.registerDomEvent(document, "visibilitychange", () => {
-      if (!document.hidden) {
+      if (document.hidden) {
+        if (this.timer.start !== null) this.storeTimer();
+      } else {
         this.forceScan = true;
         this.nextScan = 0;
         this.tick();
       }
     });
+    this.registerDomEvent(window, "pagehide", (event) => {
+      if (!event.persisted) this.endInterrupted(Date.now());
+    });
     this.tick();
+  }
+  private endInterrupted(at: number, report = false) {
+    if (!this.history || !this.activeId || this.timer.start === null) return;
+    const t = this.timer;
+    pause(t, at);
+    const saved = qualifies(t);
+    if (saved) this.history.saveFocus(this.activeId, t);
+    this.activeId = undefined;
+    this.timer = {
+      ...fresh(t.mode === "free" ? "free" : "focus", this.data.settings),
+      taskId: t.taskId,
+    };
+    this.storeTimer();
+    if (report && t.mode !== "break")
+      new Notice(
+        saved
+          ? "上次专注意外中断，已按最后记录的进度保存"
+          : "上次专注中断，已记录进度不足 10 分钟，未计入统计",
+      );
   }
   onunload() {
     this.disposed = true;
+    this.endInterrupted(Date.now());
     this.updateExplorer();
     this.history?.close();
     this.alerts?.dispose();
@@ -240,8 +269,14 @@ export default class Daylight extends Plugin {
     this.alerts?.updateLook();
     for (const v of this.views) v.render();
   }
+  private checkpoint = 0;
   private storeTimer() {
-    this.app.saveLocalStorage(TIMER, { ...this.timer, session: this.activeId });
+    this.checkpoint = Date.now();
+    this.app.saveLocalStorage(TIMER, {
+      ...this.timer,
+      session: this.activeId,
+      checkpoint: this.checkpoint,
+    });
   }
   get target() {
     return this.data.todos.find((i) => i.id === this.timer.taskId && !i.completed);
@@ -370,6 +405,8 @@ export default class Daylight extends Plugin {
       this.nextScan = Date.now() + 30000;
     }
     this.completeIfDue();
+    const interval = this.data.settings.checkpointSeconds * 1000;
+    if (this.timer.start !== null && Date.now() - this.checkpoint >= interval) this.storeTimer();
     if (!this.loadingReminders) this.alerts.check();
     const now = new Date(),
       k = key(now);

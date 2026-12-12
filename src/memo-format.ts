@@ -11,20 +11,39 @@ export interface Memo {
   id: string;
   day: string;
   time: string;
+  title?: string;
   text: string;
   raw: string;
 }
 export function memos(text: string): Memo[] {
   const entries: Memo[] = [];
   const pattern =
-    /^<!-- daylight:([a-f0-9]{24}) (\d{4}-\d\d-\d\d) -->\r?\n- (\d\d:\d\d) ([\s\S]*?)\r?\n<!-- \/daylight:\1 -->/gm;
+    /^<!-- daylight:([a-f0-9]{24}) (\d{4}-\d\d-\d\d)( titled)? -->\r?\n- (\d\d:\d\d) ([\s\S]*?)\r?\n<!-- \/daylight:\1 -->/gm;
   for (const match of text.matchAll(pattern)) {
-    const [raw, id, day, time, body] = match;
-    entries.push({ raw, id, day, time, text: body.replace(/\r?\n  /g, "\n") });
+    const [raw, id, day, titled, time, source] = match;
+    const parts = titled ? /^\*\*([^\n]+)\*\*(?:\r?\n  ([\s\S]*))?$/.exec(source) : null;
+    const body = parts ? (parts[2] ?? "") : source;
+    entries.push({
+      raw,
+      id,
+      day,
+      time,
+      ...(parts ? { title: parts[1] } : {}),
+      text: body.replace(/\r?\n  /g, "\n"),
+    });
   }
   return entries;
 }
-export function writeMemo(source: string, id: string, text: string, original?: Memo, now = new Date()) {
+export function writeMemo(
+  source: string,
+  id: string,
+  text: string,
+  original?: Memo,
+  now = new Date(),
+  title = "",
+) {
+  title = title.trim().replace(/[\r\n]+/g, " ");
+  const value = (title ? "**" + title + "**" + (text.trim() ? "\n" : "") : "") + text.trim();
   const day = original?.day ?? key(now),
     time = original?.time ?? pad(now.getHours()) + ":" + pad(now.getMinutes());
   const raw =
@@ -32,10 +51,11 @@ export function writeMemo(source: string, id: string, text: string, original?: M
     id +
     " " +
     day +
+    (title ? " titled" : "") +
     " -->\n- " +
     time +
     " " +
-    text.trim().replace(/\r?\n/g, "\n  ") +
+    value.replace(/\r?\n/g, "\n  ") +
     "\n<!-- /daylight:" +
     id +
     " -->";
@@ -43,9 +63,9 @@ export function writeMemo(source: string, id: string, text: string, original?: M
     const matches = memos(source).filter((n) => n.id === original.id);
     if (id !== original.id || matches.length !== 1 || matches[0].raw !== original.raw)
       throw Error("速记已被修改，请重新打开确认。");
-    return source.replace(original.raw, () => (text.trim() ? raw : ""));
+    return source.replace(original.raw, () => (value ? raw : ""));
   }
-  if (!text.trim()) throw Error("请输入速记内容");
+  if (!value) throw Error("请输入速记内容");
   const header = "## " + day;
   const base = source || "# 灵感速记\n";
   const first = base.match(/^## \d{4}-\d\d-\d\d\r?$/m);

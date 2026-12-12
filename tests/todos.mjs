@@ -33,11 +33,20 @@ try {
     await click("完成 昨天");
     await input.fill("明天还要做");
     await click("添加待办");
-    await click("编辑待办 明天还要做");
-    await p.getByLabel("待办内容").fill("未完成");
+    const edit = async (name) => {
+      const target = button(name);
+      if (look !== "android") return target.click();
+      await target.tap();
+      assert.equal(await target.getAttribute("aria-expanded"), "true");
+      await target.dispatchEvent("pointerdown", { pointerType: "touch", button: 0 });
+      await p.clock.fastForward(550);
+      await target.dispatchEvent("pointerup", { pointerType: "touch" });
+    };
+    await edit("明天还要做");
+    await p.getByLabel("待办标题").fill("未完成");
     await click("保存");
     await add("删除测试");
-    await click("编辑待办 删除测试");
+    await edit("删除测试");
     await click("删除");
     await click("确认删除");
     assert.deepEqual(await text(), ["未完成", "昨天"]);
@@ -83,7 +92,7 @@ try {
     await click("上个月");
     assert.equal(await p.locator(".dh-calendar").evaluate((el) => el.offsetHeight), height);
     await click("下个月");
-    await click("今天");
+    await p.locator(".dh-today").click();
     await p.waitForFunction(() => !document.querySelector(".dh-leaving"));
     assert.equal(await p.locator(".dh-clock").textContent(), "00:00");
     assert.equal(

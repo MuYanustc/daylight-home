@@ -20,7 +20,7 @@ import {
   compactTime,
   reminderText,
 } from "./model.ts";
-import { box, btn, el, icon, landscape, svg } from "./dom.ts";
+import { box, btn, el, icon, landscape, svg, detailGesture } from "./dom.ts";
 import { moveTimer, tickTask } from "./motion.ts";
 import { quickMemo } from "./memos.ts";
 import {
@@ -308,6 +308,23 @@ export class Dashboard {
       field.setAttribute("aria-label", "新待办");
       field.enterKeyHint = "done";
       field.maxLength = 240;
+      const content = el(card, "textarea", "dh-body-input dh-new-content");
+      content.placeholder = "补充内容（可选）";
+      content.setAttribute("aria-label", "新待办内容");
+      content.hidden = true;
+      const more = btn(
+        add,
+        "补充待办内容",
+        () => {
+          content.hidden = !content.hidden;
+          more.setAttribute("aria-expanded", String(!content.hidden));
+          (content.hidden ? field : content).focus();
+        },
+        "dh-square",
+        "file-text",
+        true,
+      );
+      content.oninput = () => more.classList.toggle("is-set", !!content.value.trim());
       let remindAt: number | undefined;
       const bell = btn(
         add,
@@ -332,7 +349,11 @@ export class Dashboard {
         const text = field.value.trim();
         if (text) {
           field.value = "";
-          p.history.createTodo(text, remindAt);
+          p.history.createTodo(text, remindAt, content.value);
+          content.value = "";
+          content.hidden = true;
+          more.setAttribute("aria-expanded", "false");
+          more.classList.remove("is-set");
           remindAt = undefined;
           updateBell();
           list.scrollTop = 0;
@@ -350,7 +371,9 @@ export class Dashboard {
       };
     }
     const items = visibleTodos(p.data.todos);
+    // Each row binds its platform gestures when created. Keep the composer mounted.
     const signature = JSON.stringify([
+      p.look,
       items,
       p.data.taskTime,
       key(),
@@ -388,7 +411,10 @@ export class Dashboard {
       );
       toggle.setAttribute("aria-pressed", String(!!item.completed));
       const title = btn(row, item.title, () => editTodo(p, item), "dh-task-text");
-      title.setAttribute("aria-label", "编辑待办 " + item.title);
+      title.removeAttribute("aria-label");
+      title.setAttribute("aria-description", "点按展开，长按编辑。鼠标悬停展开，点击编辑。");
+      if (item.content) el(title, "span", "dh-entry-content", item.content);
+      detailGesture(title, p.look, () => editTodo(p, item));
       if (item.remindAt && !item.completed) {
         const tag = el(title, "small", "dh-remind" + (item.remindAt <= Date.now() ? " is-late" : ""));
         icon(tag, "bell");

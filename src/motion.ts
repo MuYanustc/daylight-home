@@ -158,3 +158,177 @@ export function tickTask(node: HTMLElement, look: Platform) {
     easing: ease,
   });
 }
+
+// A top-layer preview never displaces the row under the pointer.
+export function detailMotion(trigger: HTMLElement, look: Platform) {
+  const win = trigger.ownerDocument.defaultView!;
+  const label = trigger.firstElementChild as HTMLElement;
+  const detail = trigger.querySelector<HTMLElement>(".dh-entry-content");
+  const row = trigger.parentElement!;
+  let delay: number | undefined, floating: HTMLElement | undefined, dismiss: AbortController | undefined;
+  let fold: Animation | undefined,
+    inlineHover = false;
+  const state = (open: boolean) => trigger.setAttribute("aria-expanded", String(open));
+  state(false);
+  const leave = (immediate = false) => {
+    win.clearTimeout(delay);
+    dismiss?.abort();
+    if (inlineHover) {
+      inlineHover = false;
+      trigger.classList.remove("dh-open");
+      state(false);
+    }
+    const popup = floating;
+    if (!popup) return;
+    floating = undefined;
+    state(false);
+    trigger.classList.remove("dh-peeking");
+    const opacity = win.getComputedStyle(popup).opacity;
+    popup.getAnimations().forEach((a) => a.cancel());
+    const remove = () => {
+      if (floating !== popup) popup.remove();
+    };
+    if (immediate || !allowed(trigger)) return remove();
+    const fade = popup.animate([{ opacity }, { opacity: 0, transform: "translateY(3px)" }], {
+      duration: 110,
+      easing: "ease-in",
+      fill: "forwards",
+    });
+    fade.onfinish = fade.oncancel = remove;
+  };
+  const hover = () => {
+    if (!detail && label.scrollWidth <= label.clientWidth) return;
+    win.clearTimeout(delay);
+    delay = win.setTimeout(
+      () => {
+        if (
+          !trigger.isConnected ||
+          !trigger.matches(":hover") ||
+          floating ||
+          trigger.classList.contains("dh-open")
+        )
+          return;
+        if (!trigger.showPopover) {
+          inlineHover = true;
+          trigger.classList.add("dh-open");
+          state(true);
+          return;
+        }
+        const popup = trigger.ownerDocument.createElement("span");
+        popup.className = "dh-peek dh-peek-" + look;
+        popup.popover = "manual";
+        popup.setAttribute("aria-hidden", "true");
+        const name = trigger.ownerDocument.createElement("strong");
+        name.textContent = label.textContent;
+        popup.append(name);
+        if (detail) {
+          const copy = detail.cloneNode(true) as HTMLElement;
+          popup.append(copy);
+        }
+        trigger.append(popup);
+        popup.showPopover();
+        floating = popup;
+        const rect = row.getBoundingClientRect(),
+          target = trigger.getBoundingClientRect();
+        const w = popup.offsetWidth,
+          h = popup.offsetHeight,
+          gap = 12;
+        const right = rect.right + gap + w <= win.innerWidth - gap,
+          left = rect.left - gap - w >= gap;
+        const side = right || left,
+          above = target.bottom + gap + h > win.innerHeight - gap;
+        const x = right
+          ? rect.right + gap
+          : left
+            ? rect.left - gap - w
+            : Math.max(gap, Math.min(target.left, win.innerWidth - w - gap));
+        const y = side
+          ? target.top + (target.height - h) / 2
+          : above
+            ? target.top - h - gap
+            : target.bottom + gap;
+        const dx = side ? (right ? -1 : 1) : 0,
+          dy = side ? 0 : above ? 1 : -1;
+        Object.assign(popup.style, {
+          left: x + "px",
+          top: Math.max(gap, Math.min(win.innerHeight - gap - h, y)) + "px",
+          transformOrigin: side
+            ? right
+              ? "left center"
+              : "right center"
+            : above
+              ? "left bottom"
+              : "left top",
+        });
+        trigger.classList.add("dh-peeking");
+        state(true);
+        const events = (dismiss = new win.AbortController());
+        const opts = { signal: events.signal, capture: true };
+        const observer = new win.MutationObserver(() => {
+          if (!trigger.isConnected || !popup.matches(":popover-open")) leave(true);
+        });
+        observer.observe(trigger.ownerDocument.body, { childList: true, subtree: true });
+        events.signal.addEventListener("abort", () => observer.disconnect());
+        win.addEventListener("scroll", () => leave(true), opts);
+        win.addEventListener("resize", () => leave(true), opts);
+        win.addEventListener("blur", () => leave(true), { signal: events.signal });
+        win.addEventListener(
+          "keydown",
+          (e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              leave(true);
+            }
+          },
+          opts,
+        );
+        if (!allowed(trigger)) return;
+        const mac = look === "mac";
+        const start = {
+          opacity: 0,
+          transform: "translate(" + dx * 9 + "px," + dy * 9 + "px) scale(" + (mac ? 0.935 : 1) + ")",
+        };
+        popup.animate(
+          mac ? [start, { opacity: 1, transform: "scale(1.012)", offset: 0.68 }, home] : [start, home],
+          {
+            duration: mac ? 330 : 190,
+            easing: mac ? "cubic-bezier(.25,.74,.28,1)" : motion.windows.ease,
+          },
+        );
+      },
+      look === "mac" ? 230 : 165,
+    );
+  };
+  const toggle = () => {
+    leave(true);
+    const open = trigger.getAttribute("aria-expanded") !== "true";
+    const before = trigger.getBoundingClientRect().height;
+    fold?.cancel();
+    detail?.getAnimations().forEach((a) => a.cancel());
+    state(open);
+    trigger.classList.toggle("dh-open", open);
+    const after = trigger.getBoundingClientRect().height;
+    if (!allowed(trigger) || before === after) return;
+    const duration = open ? 315 : 215;
+    if (!open) trigger.classList.add("dh-open");
+    fold = trigger.animate(
+      [before, after].map((h) => ({ height: h + "px", overflow: "hidden", minHeight: 0 })),
+      { duration, easing: motion.android.ease },
+    );
+    if (!open) {
+      fold.onfinish = () => trigger.classList.remove("dh-open");
+      detail?.animate([home, { opacity: 0, transform: "translateY(-4px)" }], {
+        duration: 125,
+        fill: "forwards",
+      });
+    }
+    if (open && detail)
+      detail.animate([{ opacity: 0, transform: "translateY(-5px)" }, home], {
+        duration: 205,
+        delay: 65,
+        fill: "backwards",
+        easing: "ease-out",
+      });
+  };
+  return { hover, leave, toggle, close: () => leave(true) };
+}

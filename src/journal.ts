@@ -75,6 +75,7 @@ function valid(e: Item, writer: string) {
             typeof t.title === "string" &&
             !!t.title.trim() &&
             t.title.length <= 240 &&
+            (t.content === undefined || typeof t.content === "string") &&
             Number.isSafeInteger(t.created) &&
             t.created >= 0 &&
             (t.remindAt === undefined ||
@@ -414,9 +415,16 @@ export class History {
     );
     return data;
   }
-  createTodo(title: string, remindAt?: number) {
+  createTodo(title: string, remindAt?: number, content?: string) {
     const id = uid();
-    this.saveTodo(id, { id, title: title.trim(), created: Date.now(), completed: null, remindAt });
+    this.saveTodo(id, {
+      id,
+      title: title.trim(),
+      content: content?.trim() || undefined,
+      created: Date.now(),
+      completed: null,
+      remindAt,
+    });
     return id;
   }
   saveTodo(id: string, task: Todo | null) {

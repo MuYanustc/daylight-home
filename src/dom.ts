@@ -1,3 +1,4 @@
+import { detailMotion } from "./motion.ts";
 import { setIcon } from "obsidian";
 
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -115,4 +116,61 @@ export function landscape(p: HTMLElement) {
     "stroke-width": 1.8,
     "stroke-linecap": "round",
   });
+}
+
+export function detailGesture(
+  button: HTMLElement,
+  look: "windows" | "mac" | "android",
+  edit: () => void,
+) {
+  let hold: number | undefined,
+    pressed = false,
+    touch = false,
+    x = 0,
+    y = 0;
+  const mobile = look === "android";
+  const { hover, leave, toggle, close } = detailMotion(button, look);
+  const cancel = () => {
+    window.clearTimeout(hold);
+  };
+  button.onpointerenter = (e) => {
+    if (!mobile && e.pointerType === "mouse") hover();
+  };
+  button.onpointerleave = () => {
+    cancel();
+    leave();
+  };
+  button.onpointerdown = (e) => {
+    cancel();
+    pressed = false;
+    touch = e.pointerType === "touch";
+    if (!(mobile || touch) || e.button !== 0) return;
+    x = e.clientX;
+    y = e.clientY;
+    hold = window.setTimeout(() => {
+      if (button.isConnected) {
+        pressed = true;
+        close();
+        edit();
+      }
+    }, 500);
+  };
+  button.onpointermove = (e) => {
+    if (Math.hypot(e.clientX - x, e.clientY - y) > 10) cancel();
+  };
+  button.onpointerup = button.onpointercancel = cancel;
+  button.oncontextmenu = (e) => {
+    if (mobile || touch) e.preventDefault();
+  };
+  button.onclick = (e) => {
+    if (pressed && e.detail) {
+      pressed = false;
+      return;
+    }
+    if (e.detail && (mobile || touch)) toggle();
+    else {
+      close();
+      edit();
+    }
+  };
 }

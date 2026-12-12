@@ -1,6 +1,6 @@
 import { Modal, Notice } from "obsidian";
 import type Daylight from "./main.ts";
-import { btn, box, el, icon } from "./dom.ts";
+import { btn, box, el, icon, detailGesture } from "./dom.ts";
 import { prepareImage } from "./memo-image.ts";
 import { type Memo, validMemoPath, writeMemo, memos, annualPath, memoArchives } from "./memo-format.ts";
 import { uid } from "./journal.ts";
@@ -21,19 +21,20 @@ async function ensureFolder(p: Daylight, path: string) {
     }
   }
 }
-async function change(p: Daylight, path: string, text: string, old?: Memo) {
+async function change(p: Daylight, path: string, text: string, old?: Memo, title = "") {
   const v = p.app.vault;
   const id = old?.id ?? uid();
   if (!validMemoPath(path)) throw Error("请先设置有效的速记路径");
-  const update = (raw: string) => writeMemo(raw, id, text, old);
+  const update = (raw: string) => writeMemo(raw, id, text, old, new Date(), title);
   if (!old && !(await v.adapter.exists(path))) {
     await ensureFolder(p, path);
     await v.create(path, update(""));
-    return;
+    return id;
   }
   const file = v.getFileByPath(path);
   if (!file) throw Error("找不到速记文件，请重新打开");
   await v.process(file, update);
+  return id;
 }
 function excerpt(text: string) {
   return text
@@ -59,7 +60,23 @@ export async function quickMemo(p: Daylight) {
     if (folder && !(await v.adapter.exists(folder.slice(0, -1)))) return [];
     return memoArchives(base, (await v.adapter.list(folder ? folder.slice(0, -1) : "/")).files);
   };
+  const viewport = window.visualViewport;
+  const fit = () => {
+    const h = viewport?.height ?? window.innerHeight;
+    m.modalEl.style.setProperty("--dh-visible", h + "px");
+    m.modalEl.style.setProperty(
+      "--dh-lift",
+      Math.max(0, window.innerHeight - h - (viewport?.offsetTop ?? 0)) + "px",
+    );
+    m.modalEl.classList.toggle("dh-compact-editor", h < 520);
+  };
+  viewport?.addEventListener("resize", fit);
+  viewport?.addEventListener("scroll", fit);
+  window.addEventListener("resize", fit);
   m.onClose = () => {
+    viewport?.removeEventListener("resize", fit);
+    viewport?.removeEventListener("scroll", fit);
+    window.removeEventListener("resize", fit);
     active = false;
     opened.delete(p);
     p.refresh();
@@ -68,9 +85,15 @@ export async function quickMemo(p: Daylight) {
   const root = m.contentEl;
   root.classList.add("dh-options", "dh-" + p.look, "dh-memo");
   m.modalEl.classList.add("dh-memo-modal", "dh-" + p.look);
+  fit();
   icon(m.titleEl, "feather");
   el(m.titleEl, "span", "", "灵感速记");
   const wrap = box(root, "dh-paper");
+  const title = el(wrap, "input", "dh-memo-title");
+  title.placeholder = "标题（可选）";
+  title.maxLength = 240;
+  title.setAttribute("aria-label", "速记标题");
+  title.value = p.app.loadLocalStorage(DRAFT + "-title") ?? "";
   const field = el(wrap, "textarea", "dh-capture");
   field.placeholder = "此刻有什么想法？";
   field.setAttribute("aria-label", "速记内容");
@@ -98,7 +121,22 @@ export async function quickMemo(p: Daylight) {
   );
   btn(tools, "插入双链", () => insert("[[]]", 2), "dh-square", "link-2", true);
   const hint = el(tools, "span", "dh-muted", p.look === "mac" ? "⌘ ↵" : "Ctrl ↵");
-  const saveButton = btn(tools, "保存", () => void save(), "dh-primary");
+  const actions = box(tools, "dh-save-pair");
+  const saveButton = btn(actions, "保存", () => void save(), "dh-primary");
+  const both = btn(actions, "保存并待办", () => void save(true), "dh-soft");
+  const convertMemo = (id: string, title: string, text: string) => {
+    const current = p.data.todos.find((t) => t.id === id);
+    const label = title.trim() || excerpt(text).slice(0, 32) || "灵感";
+    p.history.saveTodo(id, {
+      ...current,
+      id,
+      title: label,
+      content: !title.trim() && text.trim() === label ? undefined : text.trim() || undefined,
+      created: current?.created ?? Date.now(),
+      completed: null,
+    });
+    return current ? "已更新原待办" : "已加入待办";
+  };
   const back = box(root, "dh-memo-status");
   const status = box(root, "dh-memo-status");
   status.setAttribute("role", "status");
@@ -152,7 +190,18 @@ export async function quickMemo(p: Daylight) {
       thumbnail.src = v.getResourcePath(attachment);
       thumbnail.alt = "已插入图片";
     }
-    saveButton.disabled = !field.value.trim() || saving || adding;
+    both.disabled = saveButton.disabled =
+      !(title.value.trim() || field.value.trim()) || saving || adding;
+  };
+  title.oninput = () => {
+    if (!editing) p.app.saveLocalStorage(DRAFT + "-title", title.value);
+    redraw();
+  };
+  title.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      field.focus();
+    }
   };
   field.oninput = () => {
     if (!editing) p.app.saveLocalStorage(DRAFT, field.value);
@@ -207,22 +256,34 @@ export async function quickMemo(p: Daylight) {
       void attach(f);
     }
   };
-  async function save() {
-    if (!field.value.trim() || saving || adding) return;
+  async function save(asTodo = false) {
+    if (!(title.value.trim() || field.value.trim()) || saving || adding) return;
     saving = true;
-    field.readOnly = true;
+    title.readOnly = field.readOnly = true;
     redraw();
     try {
       const path = editing?.source ?? annualPath(base);
-      await change(p, path, field.value, editing);
+      const id = await change(p, path, field.value, editing, title.value);
+      let message = "";
+      if (asTodo) {
+        try {
+          message = convertMemo(id, title.value, field.value);
+        } catch {
+          message = "待办保存失败，请在最近灵感中重新转为待办";
+        }
+      }
+      if (!editing && p.app.loadLocalStorage(DRAFT + "-title") === title.value)
+        p.app.saveLocalStorage(DRAFT + "-title", "");
       if (!editing && p.app.loadLocalStorage(DRAFT) === field.value) p.app.saveLocalStorage(DRAFT, "");
       if (active) m.close();
-      new Notice(editing ? "已更新灵感" : "已保存到 " + path.split("/").pop());
+      new Notice(
+        asTodo ? "灵感已保存，" + message : editing ? "已更新灵感" : "已保存到 " + path.split("/").pop(),
+      );
     } catch (err) {
       status.textContent = err instanceof Error ? err.message : "保存失败，请重试";
     } finally {
       saving = false;
-      field.readOnly = false;
+      title.readOnly = field.readOnly = false;
       redraw();
     }
   }
@@ -246,9 +307,20 @@ export async function quickMemo(p: Daylight) {
       if (!recent.length) box(list, "dh-muted", "保存后，最近三条灵感会显示在这里。");
       for (const entry of recent) {
         const row = box(list, "dh-memo-row");
-        const name = excerpt(entry.text);
+        const name = entry.title || excerpt(entry.text).slice(0, 32);
         const body = box(row, "dh-memo-body");
+        body.setAttribute("role", "button");
+        body.tabIndex = 0;
         box(body, "dh-memo-snippet", name);
+        if (entry.text && (entry.title || name !== entry.text))
+          box(body, "dh-entry-content", entry.text);
+        detailGesture(body, p.look, () => edit());
+        body.onkeydown = (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            edit();
+          }
+        };
         box(
           body,
           "dh-muted",
@@ -273,13 +345,15 @@ export async function quickMemo(p: Daylight) {
           true,
         );
         menu.title = "编辑、转为待办或删除";
-        btn(action, "编辑", () => {
+        const edit = () => {
           if (saving || adding) return;
           if (editing) {
             status.textContent = "请先保存当前修改或返回新速记";
             return;
           }
           editing = entry;
+          title.value = entry.title ?? "";
+          root.scrollTop = m.modalEl.scrollTop = 0;
           field.value = entry.text;
           redraw();
           field.focus();
@@ -291,6 +365,7 @@ export async function quickMemo(p: Daylight) {
             "返回新速记",
             () => {
               editing = undefined;
+              title.value = p.app.loadLocalStorage(DRAFT + "-title") ?? "";
               field.value = p.app.loadLocalStorage(DRAFT) ?? "";
               redraw();
               hint.textContent = p.look === "mac" ? "⌘ ↵" : "Ctrl ↵";
@@ -301,12 +376,12 @@ export async function quickMemo(p: Daylight) {
             "dh-link",
           );
           row.classList.remove("expanded");
-        });
-        const convert = btn(action, "转为待办", () => {
-          p.history.createTodo(name.slice(0, 240));
+        };
+        btn(action, "编辑", edit);
+        btn(action, "转为待办", () => {
+          if (saving || adding || editing?.id === entry.id) return;
+          status.textContent = convertMemo(entry.id, entry.title ?? "", entry.text) + "，原速记保留";
           row.classList.remove("expanded");
-          convert.disabled = true;
-          status.textContent = "已加入待办，原速记保留";
         });
         const remove = btn(
           action,

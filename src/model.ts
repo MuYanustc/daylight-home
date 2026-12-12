@@ -4,6 +4,7 @@ export type Look = "auto" | "windows" | "mac" | "android";
 export interface Todo {
   id: string;
   title: string;
+  content?: string;
   created: number;
   completed: string | null;
   remindAt?: number;
@@ -43,6 +44,7 @@ export interface City {
   lon: number;
 }
 export interface Settings {
+  checkpointSeconds: number;
   focus: number;
   break: number;
   startup: boolean;
@@ -83,7 +85,14 @@ export function initial(): Data {
     todos: [],
     taskTime: {},
     habitTimeline: {},
-    settings: { focus: 25, break: 5, startup: true, hideHistoryFolder: true, look: "auto" },
+    settings: {
+      focus: 25,
+      break: 5,
+      checkpointSeconds: 60,
+      startup: true,
+      hideHistoryFolder: true,
+      look: "auto",
+    },
     days: {},
     habits: ["阅读", "运动", "写作"].map((name, i) => ({ id: "h" + i, name, icon: icons[i] })),
   };

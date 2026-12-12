@@ -31,7 +31,12 @@ export function editTodo(p: Daylight, item: Todo) {
   field.type = "text";
   field.maxLength = 240;
   field.value = item.title;
-  field.setAttribute("aria-label", "待办内容");
+  field.setAttribute("aria-label", "待办标题");
+  field.placeholder = "待办标题";
+  const content = el(m.contentEl, "textarea", "dh-body-input");
+  content.setAttribute("aria-label", "待办内容");
+  content.placeholder = "补充内容（可选）";
+  content.value = item.content ?? "";
   let remindAt = item.remindAt;
   if (!item.completed) {
     const update = () => {
@@ -56,6 +61,7 @@ export function editTodo(p: Daylight, item: Todo) {
     if (
       !current ||
       current.title !== item.title ||
+      current.content !== item.content ||
       current.remindAt !== item.remindAt ||
       current.completed !== item.completed
     ) {
@@ -69,6 +75,7 @@ export function editTodo(p: Daylight, item: Todo) {
           if (
             !latest ||
             latest.title !== item.title ||
+            latest.content !== item.content ||
             latest.remindAt !== item.remindAt ||
             latest.completed !== item.completed
           ) {
@@ -80,7 +87,17 @@ export function editTodo(p: Daylight, item: Todo) {
         });
         return;
       }
-      p.history.saveTodo(item.id, remove ? null : { ...current, title: field.value.trim(), remindAt });
+      p.history.saveTodo(
+        item.id,
+        remove
+          ? null
+          : {
+              ...current,
+              title: field.value.trim(),
+              content: content.value.trim() || undefined,
+              remindAt,
+            },
+      );
     }
     m.close();
   };
@@ -352,6 +369,17 @@ export function settings(root: HTMLElement, p: Daylight) {
   }
   box(root, "dh-muted", "单次专注满 10 分钟才计入统计，暂停和休息不计入。");
   if (p.busy) box(root, "dh-muted", "修改时长会在下次计时生效。");
+  const interval = el(row("计时进度保存间隔"), "select", "dropdown");
+  for (const seconds of [5, 15, 30, 60, 120, 300]) {
+    const label = seconds < 60 ? seconds + " 秒" : seconds / 60 + " 分钟";
+    el(interval, "option", "", label).value = String(seconds);
+  }
+  interval.value = String(s.checkpointSeconds);
+  interval.onchange = () => {
+    s.checkpointSeconds = Number(interval.value);
+    p.save();
+  };
+  box(root, "dh-muted", "进度只保存在本机。意外退出后，按最后保存的进度结算。");
   const chime = el(row("应用内通知提示音"), "input");
   chime.type = "checkbox";
   chime.checked = !!s.chime;

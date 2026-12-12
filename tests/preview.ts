@@ -23,14 +23,22 @@ select.onchange = () => {
 };
 void p.onload().then(async () => {
   if (location.hash !== "#test-sync") {
-    p.history.createTodo("整理本周笔记");
+    p.history.createTodo("整理本周笔记", undefined, "把零散摘录归入项目笔记，标出未解决的问题。");
     const item = p.data.todos[0];
     p.history.saveTodo(item.id, { ...item, completed: key() });
     const d = new Date();
     d.setDate(d.getDate() + 1);
     d.setHours(9, 0, 0, 0);
-    const read = p.history.createTodo("阅读一篇文献", d.getTime());
-    const write = p.history.createTodo("完成论文初稿");
+    const read = p.history.createTodo(
+      "阅读一篇文献",
+      d.getTime(),
+      "重点看实验设计和对照组，记下可以复用的指标。",
+    );
+    const write = p.history.createTodo(
+      "完成论文初稿",
+      undefined,
+      "先补齐实验结果，再检查引言里的每项贡献是否都有数据支持。",
+    );
     p.history.saveFocus(uid(), {
       ...fresh("focus", p.data.settings),
       taskId: write,
@@ -47,13 +55,12 @@ void p.onload().then(async () => {
       });
     let notes = "";
     [
-      "给专注结束的提示音试试木琴音色。 #Daylight",
-      "用一张图解释检索和精修之间的关系。 [[毕业论文]]",
-      "明天试试把晨间阅读放在第一轮专注里。",
-    ].forEach(
-      (s, i) =>
-        (notes = writeMemo(notes, uid(), s, undefined, new Date(Date.now() - (3 - i) * 3660000))),
-    );
+      ["番茄钟提示音", "给专注结束的提示音试试木琴音色。 #Daylight"],
+      ["论文配图", "用一张图解释检索和精修之间的关系。 [[毕业论文]]"],
+      ["晨间阅读", "明天试试把晨间阅读放在第一轮专注里。"],
+    ].forEach(([title, body], i) => {
+      notes = writeMemo(notes, uid(), body, undefined, new Date(Date.now() - (3 - i) * 3660000), title);
+    });
     await p.app.vault.createFolder("00_Inbox");
     await p.app.vault.create(annualPath("00_Inbox/灵感速记.md"), notes);
   }
