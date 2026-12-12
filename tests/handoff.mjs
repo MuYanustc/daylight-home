@@ -35,6 +35,42 @@ try {
     await p.goto(pathToFileURL(resolve("dist/Daylight.html")).href + "#test-sync");
     await p.locator(".dh-clock").waitFor();
   }
+  const mountExplorer = async (p) => {
+    await p.evaluate(() => {
+      const pane = document.createElement("aside");
+      pane.dataset.type = "file-explorer";
+      pane.innerHTML = '<div class="nav-files-container"></div>';
+      const tree = pane.firstElementChild;
+      for (const path of ["Daylight", "Notes/Daylight", "Daylight Archive", "daylight"]) {
+        const folder = document.createElement("div");
+        folder.className = "tree-item nav-folder";
+        folder.innerHTML =
+          '<div class="tree-item-self nav-folder-title"><span>▾</span><span class="tree-item-inner"></span></div><div class="tree-item-children nav-folder-children">child</div>';
+        folder.firstElementChild.dataset.path = path;
+        folder.querySelector(".tree-item-inner").textContent = path;
+        tree.append(folder);
+      }
+      const other = pane.cloneNode(true);
+      other.dataset.type = "other";
+      document.body.append(pane, other);
+      window.dispatchEvent(new Event("mock-layout-change"));
+    });
+    const rows = p.locator('[data-type="file-explorer"] .nav-folder');
+    assert.equal(await rows.count(), 4);
+    assert.equal(await rows.first().isVisible(), false);
+    assert.equal(await rows.first().locator(".nav-folder-children").isVisible(), false);
+    assert.equal(await rows.first().evaluate((el) => el.offsetHeight), 0);
+    assert.equal(await p.locator('[data-type="file-explorer"] .nav-folder:visible').count(), 3);
+    assert.equal(await p.locator('[data-type="other"] .nav-folder:visible').count(), 4);
+    await click(p, "主页设置");
+    const hide = p.getByRole("checkbox", { name: "在文件列表中隐藏 Daylight 文件夹" });
+    assert(await hide.isChecked());
+    await hide.uncheck();
+    assert(await rows.first().isVisible());
+    await hide.check();
+    assert.equal(await rows.first().isVisible(), false);
+    await click(p, "关闭");
+  };
   const files = (p) => p.evaluate(() => Array.from(window.testVault.files));
   assert.deepEqual(await files(desktop), []);
   await click(desktop, "看板");
@@ -47,6 +83,7 @@ try {
   await desktop.reload();
   await desktop.locator(".dh-clock").waitFor();
   assert.equal(await timer(desktop), "21:00");
+  for (const p of devices) await mountExplorer(p);
   await click(desktop, "继续");
   await advance(6 * 60000);
   assert.deepEqual(await files(desktop), []);
@@ -89,6 +126,17 @@ try {
   await click(phone, "散步 2025-01-03 已完成");
   await sync(phone, desktop);
   assert.match(await desktop.locator(".dh-stat-row").last().textContent(), /散步.*0 天/);
+  for (const p of devices) {
+    const row = p.locator('[data-type="file-explorer"] .nav-folder').first();
+    assert.equal(await row.isVisible(), false);
+    const before = await files(p);
+    await p.evaluate(() => window.unloadDaylight());
+    assert(await row.isVisible());
+    assert.deepEqual(await files(p), before);
+  }
+  console.log(
+    "File Explorer hides the entire root folder only, updates immediately, and restores it on unload.",
+  );
   assert.deepEqual(errors, []);
   console.log(
     "Two independent clocks, zero writes during focus, history-only transfer, graph reconstruction and undo passed.",

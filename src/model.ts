@@ -21,6 +21,7 @@ export interface Settings {
   focus: number;
   break: number;
   startup: boolean;
+  hideHistoryFolder: boolean;
   look: Look;
   city?: City;
 }
@@ -48,7 +49,7 @@ export const icons = [
 ];
 export function initial(): Data {
   return {
-    settings: { focus: 25, break: 5, startup: true, look: "auto" },
+    settings: { focus: 25, break: 5, startup: true, hideHistoryFolder: true, look: "auto" },
     days: {},
     habits: ["阅读", "运动", "写作"].map((name, i) => ({ id: "h" + i, name, icon: icons[i] })),
   };

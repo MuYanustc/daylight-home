@@ -1,7 +1,8 @@
 import Daylight from "../src/main.ts";
 const p = new Daylight();
 // Only the in-memory preview participates in the simulated two-vault test.
-if (location.hash === "#test-sync") Object.assign(window, { testVault: p.app.vault });
+if (location.hash === "#test-sync")
+  Object.assign(window, { testVault: p.app.vault, unloadDaylight: () => p.onunload() });
 const select = document.querySelector<HTMLSelectElement>("#device")!;
 const root = document.querySelector<HTMLElement>("#preview")!;
 const theme = document.querySelector<HTMLButtonElement>("#dark")!;

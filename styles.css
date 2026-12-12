@@ -1,4 +1,13 @@
-/* All styles are confined to Daylight's view and dialogs. */
+/* The plugin marks only File Explorer views. Match the full vault-relative path. */
+.dh-hide-history .nav-folder-title[data-path="Daylight"],
+.dh-hide-history .nav-folder-title[data-path="Daylight"] + .nav-folder-children {
+  display: none !important;
+}
+.dh-hide-history
+  :is(.nav-folder, .tree-item):has(> :is(.nav-folder-title, .tree-item-self)[data-path="Daylight"]) {
+  display: none !important;
+}
+
 .workspace-leaf-content .view-content.dh-host,
 .dh-host {
   container: daylight / inline-size;

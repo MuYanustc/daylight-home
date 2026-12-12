@@ -58,6 +58,18 @@ export default class Daylight extends Plugin {
   summary(k: string) {
     return day(this.data, k);
   }
+  private explorers = new Set<HTMLElement>();
+  updateExplorer() {
+    const hide = !this.disposed && this.data.settings.hideHistoryFolder;
+    const roots = new Set(
+      hide
+        ? this.app.workspace.getLeavesOfType("file-explorer").map((leaf) => leaf.view.containerEl)
+        : [],
+    );
+    for (const root of this.explorers) if (!roots.has(root)) root.classList.remove("dh-hide-history");
+    for (const root of roots) root.classList.add("dh-hide-history");
+    this.explorers = roots;
+  }
   private applyHistory() {
     if (this.disposed) return;
     this.data = this.history.snapshot(this.data.settings);
@@ -138,7 +150,9 @@ export default class Daylight extends Plugin {
       this.status.addClass("mod-clickable");
       this.status.onclick = () => void this.open();
     }
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.updateExplorer()));
     this.app.workspace.onLayoutReady(() => {
+      this.updateExplorer();
       if (!this.disposed && this.data.settings.startup) void this.open();
     });
     this.registerInterval(window.setInterval(() => this.tick(), 1000));
@@ -152,6 +166,7 @@ export default class Daylight extends Plugin {
   }
   onunload() {
     this.disposed = true;
+    this.updateExplorer();
     this.history?.close();
     this.request++;
   }
@@ -172,7 +187,8 @@ export default class Daylight extends Plugin {
     if (revision !== this.revision || this.disposed) return;
     if (!data?.days || !data?.settings || !Array.isArray(data.habits)) return;
     this.original = data;
-    this.data.settings = data.settings;
+    this.data.settings = { ...initial().settings, ...data.settings };
+    this.updateExplorer();
     if (!this.busy) this.timer = fresh(this.timer.mode, data.settings);
     this.cityChanged();
   }

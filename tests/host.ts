@@ -86,7 +86,15 @@ export class Plugin {
         : this.local.set(k, v),
     workspace: {
       onLayoutReady: (fn: any) => fn(),
-      getLeavesOfType: () => (this.panel ? [this.panel] : []),
+      on: (name: string, fn: () => void) => window.addEventListener("mock-" + name, fn),
+      getLeavesOfType: (type: string) =>
+        type === "file-explorer"
+          ? Array.from(document.querySelectorAll('[data-type="file-explorer"]'), (containerEl) => ({
+              view: { containerEl },
+            }))
+          : this.panel
+            ? [this.panel]
+            : [],
       getLeaf: () => ({
         setViewState: async () => {
           this.panel = this.factory({});

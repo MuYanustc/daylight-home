@@ -222,6 +222,21 @@ export function settings(root: HTMLElement, p: Daylight) {
     "dh-muted",
     "计时只在本机运行。专注结束后，达标记录和习惯打卡保存在库内的 Daylight 文件夹，由坚果云同步。",
   );
+  const visibility = row("在文件列表中隐藏 Daylight 文件夹");
+  sync.append(visibility);
+  const hide = el(visibility, "input");
+  hide.type = "checkbox";
+  hide.checked = s.hideHistoryFolder;
+  hide.onchange = () => {
+    s.hideHistoryFolder = hide.checked;
+    p.updateExplorer();
+    p.save();
+  };
+  box(
+    sync,
+    "dh-muted",
+    "仅在 Obsidian 文件列表中隐藏库根目录的 Daylight 及其全部内容，不影响历史读写和同步。",
+  );
   const detail = box(sync, "dh-muted");
   detail.setAttribute("role", "status");
   const describe = () => {
