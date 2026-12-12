@@ -111,7 +111,7 @@ try {
   await click(desktop, "添加习惯");
   await desktop.getByLabel("习惯名称").fill("散步");
   await click(desktop, "保存");
-  await click(desktop, "散步 2025-01-03 待完成");
+  await click(desktop, "散步 2025-01-03 未完成");
   await sync(desktop, phone);
   for (const p of devices) {
     assert.match(await summary(p), /35 分钟/);
@@ -126,7 +126,7 @@ try {
   await click(phone, "散步 2025-01-03 已完成");
   await sync(phone, desktop);
   assert.match(await desktop.locator(".dh-stat-row").last().textContent(), /散步.*0 天/);
-  await click(phone, "散步 2025-01-03 待完成");
+  await click(phone, "散步 2025-01-03 未完成");
   await sync(phone, desktop);
   assert.match(await desktop.locator(".dh-stat-row").last().textContent(), /散步.*1 天/);
   await desktop.getByLabel("热力图指标").selectOption({ label: "散步" });
@@ -151,7 +151,7 @@ try {
   await click(desktop, "保存");
   await sync(desktop, phone);
   for (const p of devices) {
-    assert(await p.getByRole("button", { name: "散步 2025-01-03 待完成", exact: true }).isVisible());
+    assert(await p.getByRole("button", { name: "散步 2025-01-03 未完成", exact: true }).isVisible());
   }
   console.log(
     "Delete confirmation, cancel, sync, chart fallback and independent same-name recreation passed.",

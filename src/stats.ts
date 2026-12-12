@@ -13,6 +13,10 @@ export function run(dates: string[], today: string) {
   }
   return { current: last >= shift(today, -1) ? tail : 0, longest };
 }
+// The same Monday–Sunday dates that the week view displays, independent of the selected day.
+export function weeklyLongest(data: Data, dates: string[], id: string, today: string) {
+  return run(dates.filter((k) => data.days[k]?.marks[id] === 2), today).longest;
+}
 export function statistics(data: Data, period: Period, today = key()) {
   const dates = Object.keys(data.days)
     .filter((k) => k <= today)

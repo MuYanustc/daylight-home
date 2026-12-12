@@ -355,11 +355,11 @@
   color: var(--dh-accent);
   padding-inline: 7px;
 }
+.dh-weekdays,
 .dh-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: 22px;
-  grid-auto-rows: minmax(32px, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
   flex: 1;
   place-items: center;
 }
@@ -518,12 +518,6 @@
 }
 .dh-mark[data-stage="2"] .dh-icon {
   color: white;
-}
-.dh-mark[data-stage="1"]:before {
-  border: 1px solid var(--habit);
-}
-.dh-mark[data-stage="1"] .dh-icon {
-  color: var(--habit);
 }
 .dh-mark:disabled:before {
   background: transparent;
@@ -1328,5 +1322,305 @@ body.reduce-motion .dh-page *::after {
   }
   .dh-levels {
     gap: 2px;
+  }
+}
+
+/* Compact focus and daily list */
+.dh-stack {
+  container: focus-stack / inline-size;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--dh-gap);
+}
+.dh-stack .dh-timer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 12px clamp(12px, 5cqw, 26px);
+  padding: clamp(13px, 4cqw, 20px) clamp(14px, 5cqw, 25px);
+}
+.dh-stack .dh-dial {
+  grid-area: 1/1/3/2;
+  width: clamp(96px, 30cqw, 136px);
+  overflow: hidden;
+  border-radius: 50%;
+}
+.dh-stack .dh-segment,
+.dh-stack .dh-controls {
+  width: 100%;
+  justify-content: center;
+  grid-column: 2;
+}
+.dh-stack .dh-sync-alert {
+  grid-area: 3/1/4/3;
+}
+.dh-stack .dh-controls {
+  align-self: start;
+  gap: 8px;
+}
+.dh-stack .dh-controls button.dh-primary {
+  flex: 1;
+  min-width: 0;
+  padding: 0 5px;
+  font-size: 13px;
+}
+.dh-stack .dh-segment {
+  position: relative;
+  isolation: isolate;
+  gap: 0;
+  align-self: end;
+}
+.dh-stack .dh-segment button.dh-btn {
+  flex: 1 1 0;
+  padding: 0;
+  font-size: 13px;
+  z-index: 1;
+  background: transparent;
+  box-shadow: none;
+}
+.dh-stack .dh-segment button.dh-btn::after {
+  display: none;
+}
+.dh-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: calc((100% - 6px) / 3);
+  left: calc(3px + (100% - 6px) / 3 * var(--slot));
+  background: var(--dh-card);
+  border-radius: max(4px, calc(var(--dh-control) - 2px));
+  box-shadow: 0 1px 4px #0002;
+}
+.dh-android .dh-thumb {
+  background: var(--dh-wash);
+  box-shadow: none;
+}
+.dh-windows .dh-thumb:after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 3px;
+  border-radius: 4px;
+  background: var(--dh-accent);
+}
+.dh-face {
+  text-align: center;
+  position: relative;
+}
+.dh-stack :is(.dh-clock, .dh-old-clock) {
+  font-size: clamp(23px, 7cqw, 33px);
+  font-weight: 580;
+  letter-spacing: -0.045em;
+  line-height: 1.25;
+}
+.dh-stack .dh-face .dh-long {
+  font-size: clamp(16px, 4.5cqw, 21px);
+}
+.dh-stack .dh-caption {
+  font-size: clamp(10px, 2.7cqw, 12px);
+}
+.dh-leaving {
+  position: absolute;
+  pointer-events: none;
+}
+.dh-month-viewport {
+  grid-template-rows: 22px 1fr;
+  flex: 1;
+  display: grid;
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 3px;
+}
+.dh-grid.dh-leaving {
+  inset: 22px 0 0;
+}
+.dh-calendar .dh-grid button.dh-date.dh-moving {
+  background: transparent;
+  box-shadow: none;
+}
+.dh-date-marker {
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--dh-accent);
+}
+.dh-month-viewport {
+  isolation: isolate;
+  min-height: 226px;
+}
+.dh-android .dh-month-viewport {
+  min-height: 286px;
+}
+@container daylight (max-width:650px) {
+  .dh-month-viewport {
+    min-height: 250px;
+  }
+}
+@container daylight (min-width:651px) {
+  .dh-task-list {
+    min-height: 108px;
+  }
+  .dh-android .dh-task-list {
+    min-height: 132px;
+  }
+}
+.dh-todos {
+  padding: 15px var(--dh-pad);
+  display: flex;
+  flex-direction: column;
+  min-height: 178px;
+  gap: 7px;
+}
+.dh-todos .dh-heading {
+  min-height: 25px;
+}
+.dh-todo-count {
+  color: var(--dh-muted);
+  font-size: 12px;
+}
+.dh-task-list {
+  min-height: 68px;
+  max-height: 108px;
+  flex: 1 0 auto;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin-inline: -5px;
+  padding-inline: 1px;
+}
+.dh-task {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dh-page button.dh-btn.dh-task-text {
+  min-height: 36px;
+  height: auto;
+  flex: 1;
+  padding: 4px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dh-task-text span {
+  min-width: 0;
+}
+.is-done button.dh-task-text span {
+  color: var(--dh-muted);
+  text-decoration: line-through;
+}
+.dh-page button.dh-btn.dh-task-toggle {
+  position: relative;
+  width: 30px;
+  height: 36px;
+  isolation: isolate;
+  color: var(--text-on-accent, white);
+}
+.dh-task-toggle:before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border: 1.5px solid color-mix(in srgb, var(--dh-muted) 62%, transparent);
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+.dh-windows .dh-task-toggle:before {
+  border-radius: 5px;
+}
+.is-done .dh-task-toggle:before {
+  background: var(--dh-accent);
+  border-color: transparent;
+}
+.dh-task-toggle .dh-icon svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.dh-compose {
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+  background: var(--dh-soft);
+  border-radius: var(--dh-control);
+  padding: 0 4px;
+}
+.dh-compose:focus-within {
+  box-shadow: 0 0 0 1.5px var(--dh-accent);
+}
+.dh-compose button.dh-btn.dh-square {
+  color: var(--dh-accent);
+}
+.dh-compose input.dh-new-todo {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  padding: 0 5px;
+  box-shadow: none;
+  border: none;
+  outline: none;
+  height: var(--dh-touch);
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+.dh-new-todo::placeholder {
+  color: var(--dh-muted);
+}
+.dh-no-tasks {
+  color: var(--dh-muted);
+  font-size: 13px;
+  padding: 10px 5px;
+}
+.dh-delete-todo {
+  margin-right: auto !important;
+}
+.dh-android .dh-task-list {
+  max-height: 132px;
+}
+.dh-android .dh-task button.dh-btn {
+  min-height: 44px;
+}
+.dh-android .dh-task button.dh-task-toggle {
+  width: 36px;
+}
+
+@container focus-stack (max-width: 370px) {
+  .dh-stack .dh-timer {
+    column-gap: 10px;
+    padding-inline: 12px;
+  }
+  .dh-stack .dh-controls {
+    gap: 5px;
+  }
+  .dh-stack .dh-segment button.dh-btn {
+    font-size: 12px;
+  }
+  .dh-stack .dh-busy button.dh-primary span:last-child {
+    display: none;
+  }
+}
+@container focus-stack (max-width: 306px) {
+  .dh-stack .dh-dial {
+    width: 86px;
+  }
+  .dh-stack .dh-clock,
+  .dh-stack .dh-old-clock {
+    font-size: 21px;
+  }
+  .dh-stack .dh-face .dh-long {
+    font-size: 14px;
+  }
+  .dh-stack .dh-caption {
+    font-size: 9px;
+  }
+  .dh-stack .dh-controls button.dh-primary {
+    gap: 3px;
   }
 }

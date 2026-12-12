@@ -1,6 +1,6 @@
 import { Modal, Notice } from "obsidian";
 import Daylight, { getJson } from "./main.ts";
-import { type Habit, type Look, fresh, icons } from "./model.ts";
+import { type Habit, type Todo, type Look, fresh, icons } from "./model.ts";
 import { searchCities } from "./weather.ts";
 import { el, btn, box } from "./dom.ts";
 
@@ -10,6 +10,45 @@ function modal(p: Daylight, title: string) {
   m.titleEl.textContent = title;
   m.contentEl.classList.add("dh-options", "dh-" + p.look);
   return m;
+}
+export function editTodo(p: Daylight, item: Todo) {
+  const m = modal(p, "编辑待办");
+  const field = el(m.contentEl, "input", "dh-name");
+  field.type = "text";
+  field.maxLength = 240;
+  field.value = item.title;
+  field.setAttribute("aria-label", "待办内容");
+  const row = box(m.contentEl, "dh-actions");
+  const commit = (remove = false) => {
+    const current = p.data.todos.find((t) => t.id === item.id);
+    if (!current || current.title !== item.title) {
+      new Notice("待办已在其他设备更新，请重新打开。");
+    } else {
+      if (!remove && !field.value.trim()) return field.focus();
+      p.history.saveTodo(item.id, remove ? null : { ...current, title: field.value.trim() });
+    }
+    m.close();
+  };
+  const del = btn(
+    row,
+    "删除",
+    () => {
+      if (del.dataset.confirm) return commit(true);
+      del.dataset.confirm = "true";
+      del.textContent = "确认删除";
+      del.setAttribute("aria-label", "确认删除");
+    },
+    "dh-danger dh-delete-todo",
+  );
+  btn(row, "取消", () => m.close());
+  btn(row, "保存", () => commit(), "dh-primary");
+  field.onkeydown = (e) => {
+    if (!e.isComposing && e.key === "Enter") {
+      e.preventDefault();
+      commit();
+    }
+  };
+  field.focus();
 }
 export function confirmReset(p: Daylight, yes: () => void) {
   const m = modal(p, "放弃本次计时？");
@@ -265,7 +304,7 @@ export function settings(root: HTMLElement, p: Daylight) {
   box(
     sync,
     "dh-muted",
-    "计时只在本机运行。专注结束后，达标记录和习惯打卡保存在库内的 Daylight 文件夹，由坚果云同步。",
+    "计时只在本机运行。达标专注、习惯打卡和待办内容保存在库内的 Daylight 文件夹，由坚果云同步。",
   );
   const visibility = row("在文件列表中隐藏 Daylight 文件夹");
   sync.append(visibility);
@@ -291,7 +330,7 @@ export function settings(root: HTMLElement, p: Daylight) {
         ? "正在写入本机历史文件…"
         : p.history.count
           ? "本地已读取 " + p.history.count + " 份历史文件。"
-          : "首次保存专注或修改习惯时自动创建文件。";
+          : "首次保存专注、习惯或待办时自动创建文件。";
   };
   describe();
   btn(

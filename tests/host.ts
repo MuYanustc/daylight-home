@@ -123,7 +123,7 @@ export class Plugin {
       const k = shift(key(), -i);
       if (i === 9 || i === 13 || (i > 5 && ((i * 43 + 3) % 17 < 4 || i % 29 === 20))) continue;
       d.habits.forEach((h, j) => {
-        if ((i + 3 * j) % 5 !== 2) mark(d, k, h.id, i === 0 && j === 1 ? 1 : 2);
+        if ((i + 3 * j) % 5 !== 2 && !(i === 0 && j === 1)) mark(d, k, h.id, 2);
       });
       const entry = day(d, k);
       entry.rounds =

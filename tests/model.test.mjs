@@ -1,3 +1,4 @@
+import { weeklyLongest, statistics } from "../src/stats.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -13,7 +14,6 @@ import {
   finish,
   elapsed,
   clock,
-  streak,
 } from "../src/model.ts";
 
 test("Monday weeks, leap day, December rollover", () => {
@@ -56,14 +56,30 @@ test("partial work counts, no full pomodoro, discard leaves no record", () => {
   assert.equal(clock(1), "00:01");
   assert.equal(clock(3600001, true), "01:00:00");
 });
-test("weekly check-ins and consecutive days", () => {
+test("weekly best excludes the previous Sunday and stays independent of historical streaks", () => {
   const d = initial();
-  const k = key();
-  for (let i = 1; i < 4; i++) mark(d, shift(k, -i), "a", 2);
-  mark(d, k, "a", 1);
-  assert.equal(streak(d, k, "a"), 3);
-  mark(d, k, "a", 2);
-  assert.equal(streak(d, k, "a"), 4);
-  mark(d, shift(k, -1), "a", 0);
-  assert.equal(streak(d, k, "a"), 1);
+  const today = "2026-12-12";
+  const dates = Array.from({ length: 7 }, (_, i) => shift(weekStart(today), i));
+  const best = () => weeklyLongest(d, dates, "h0", today);
+  assert.equal(best(), 0);
+  for (const i of [-1, 0, 1, 2, 4, 5]) mark(d, shift(dates[0], i), "h0", 2);
+  mark(d, dates[3], "h0", 0);
+  mark(d, dates[3], "h1", 2);
+  assert.equal(best(), 3);
+  assert.equal(weeklyLongest(d, dates, "h1", today), 1);
+  const history = statistics(d, "全部", today).habits[0];
+  assert.equal(history.current, 2);
+  assert.equal(history.longest, 4);
+  mark(d, dates[3], "h0", 2);
+  assert.equal(best(), 6);
+  mark(d, dates[3], "h0", 0);
+  assert.equal(best(), 3);
+});
+test("a cross-year week is at most seven days and excludes future completions", () => {
+  const d = initial();
+  const dates = Array.from({ length: 7 }, (_, i) => shift("2025-12-29", i));
+  for (let i = -1; i <= 7; i++) mark(d, shift(dates[0], i), "h0", 2);
+  assert.equal(weeklyLongest(d, dates, "h0", "2026-01-10"), 7);
+  assert.equal(weeklyLongest(d, dates, "h0", "2026-01-01"), 4);
+  assert.equal(weeklyLongest(d, dates, "h0", "2025-12-28"), 0);
 });

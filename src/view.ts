@@ -1,3 +1,4 @@
+import { weeklyLongest } from "./stats.ts";
 import { Report } from "./board.ts";
 import type Daylight from "./main.ts";
 import {
@@ -13,17 +14,17 @@ import {
   key,
   monthStart,
   shift,
-  streak,
   weekStart,
+  visibleTodos,
 } from "./model.ts";
 import { box, btn, el, icon, landscape, svg } from "./dom.ts";
-import { habitEditor, preferences, weatherEditor } from "./modals.ts";
+import { moveCalendar, moveTimer, tickTask } from "./motion.ts";
+import { editTodo, habitEditor, preferences, weatherEditor } from "./modals.ts";
 import { condition } from "./weather.ts";
 
 const weekdays = "一二三四五六日";
 const md = (k: string) => date(k).getMonth() + 1 + "月" + date(k).getDate() + "日";
 let accessibleId = 0;
-const stages = ["待完成", "进行中", "已完成"];
 export class Dashboard {
   root: HTMLElement;
   p: Daylight;
@@ -32,6 +33,10 @@ export class Dashboard {
   private report = new Report();
   private rendered = false;
   private lastMode?: Mode;
+  private timerKey?: string;
+  private taskKey?: string;
+  private lastDay?: string;
+  private taskChange?: string;
   private lastBoard?: boolean;
   private marked?: string;
   private clockText?: HTMLElement;
@@ -57,16 +62,53 @@ export class Dashboard {
         ? (old.getAttribute("aria-label") ?? old.getAttribute("data-dh-focus"))
         : null;
     r.classList.add("dh-host");
-    r.replaceChildren();
     const first = !this.rendered;
     this.rendered = true;
-    const wrap = box(r, "dh-page dh-" + this.p.look);
+    // Keep the composer mounted through weather, sync and timer refreshes
+    // so the on-screen keyboard and ongoing IME composition survive.
+    const wrap = r.querySelector<HTMLElement>(".dh-page") ?? box(r, "dh-page");
+    wrap.className = "dh-page dh-" + this.p.look;
     if (first) wrap.classList.add("dh-enter");
+    const top = wrap.querySelector<HTMLElement>(".dh-top") ?? box(wrap, "dh-top");
+    const stack = top.querySelector<HTMLElement>(".dh-stack") ?? box(top, "dh-stack");
+    wrap.querySelector(".dh-hero")?.remove();
     this.hero(wrap);
-    const top = box(wrap, "dh-top");
-    this.timer(top);
+    wrap.prepend(wrap.lastElementChild!);
+    const oldTimer = stack.querySelector<HTMLElement>(".dh-timer");
+    const p = this.p;
+    const timerKey = [
+      p.timer.mode,
+      p.timer.limit,
+      p.timer.start,
+      p.busy,
+      p.summary(key()).rounds,
+      p.history.failed,
+    ].join("/");
+    if (!oldTimer || this.timerKey !== timerKey) {
+      oldTimer?.remove();
+      this.timer(stack);
+      const timer = stack.lastElementChild as HTMLElement;
+      stack.prepend(timer);
+      if (oldTimer && this.lastMode && this.lastMode !== p.timer.mode)
+        moveTimer(oldTimer, timer, p.look);
+      this.timerKey = timerKey;
+    } else this.paintTime();
+    this.todos(stack);
+    const oldCalendar = top.querySelector<HTMLElement>(".dh-calendar");
+    oldCalendar?.remove();
     this.calendar(top);
+    wrap.querySelector(".dh-habits")?.remove();
     this.tracker(wrap);
+    if (oldCalendar && this.lastDay && this.lastDay !== this.selected)
+      moveCalendar(
+        oldCalendar,
+        top.lastElementChild as HTMLElement,
+        this.lastDay,
+        this.selected,
+        this.p.look,
+      );
+    this.lastDay = this.selected;
+    this.lastMode = this.p.timer.mode;
     if (label)
       Array.from(r.querySelectorAll("button"))
         .find((b) => (b.getAttribute("aria-label") ?? b.getAttribute("data-dh-focus")) === label)
@@ -84,7 +126,15 @@ export class Dashboard {
       intro,
       "h1",
       "dh-greeting",
-      hour < 5 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好",
+      hour < 5
+        ? "夜深了"
+        : hour < 11
+          ? "早上好"
+          : hour < 14
+            ? "中午好"
+            : hour < 18
+              ? "下午好"
+              : "晚上好",
     );
     const details = box(intro, "dh-details");
     el(details, "span", "", md(key()) + " · 星期" + weekdays[(d.getDay() + 6) % 7]);
@@ -135,9 +185,10 @@ export class Dashboard {
         if (mode !== t.mode) p.reset(mode);
       });
       b.setAttribute("aria-pressed", String(mode === t.mode));
-      if (this.lastMode !== t.mode && mode === t.mode) b.classList.add("dh-selected-now");
     }
-    this.lastMode = t.mode;
+    const thumb = box(modes, "dh-thumb");
+    thumb.setAttribute("aria-hidden", "true");
+    thumb.style.setProperty("--slot", String(["focus", "free", "break"].indexOf(t.mode)));
     const dial = box(card, "dh-dial");
     const ring = svg(dial, "svg", { viewBox: "0 0 200 200", "aria-hidden": "true" });
     const attrs = { cx: 100, cy: 100, r: 93, fill: "none", "stroke-width": 6, pathLength: 100 };
@@ -158,16 +209,22 @@ export class Dashboard {
       "stroke-dasharray": "0.16 0.84",
       class: "dh-ticks",
     });
-    this.clockText = box(dial, "dh-clock");
+    const face = box(dial, "dh-face");
+    this.clockText = box(face, "dh-clock");
     const rounds = p.summary(key()).rounds;
     box(
-      dial,
+      face,
       "dh-caption",
-      t.mode === "break" ? "放松一下" : t.mode === "free" ? "自由专注" : "第 " + (rounds + 1) + " 个番茄",
+      t.mode === "break"
+        ? "放松一下"
+        : t.mode === "free"
+          ? "自由专注"
+          : "第 " + (rounds + 1) + " 个番茄",
     );
     if (p.history.failed) box(card, "dh-sync-alert", "历史文件读写异常，正在重试");
     this.paintTime();
     const controls = box(card, "dh-controls");
+    if (p.busy && t.mode !== "break") controls.classList.add("dh-busy");
     const primary = running ? "暂停" : p.busy ? "继续" : t.mode === "break" ? "开始休息" : "开始专注";
     btn(controls, primary, () => p.toggle(), "dh-primary", running ? "pause" : "play");
     if (p.busy && t.mode !== "break")
@@ -175,8 +232,88 @@ export class Dashboard {
     if (t.mode === "break")
       btn(controls, "跳过休息", () => p.reset("focus"), "dh-soft dh-square", "skip-forward", true);
     else
-      btn(controls, "重置计时", () => p.reset(t.mode), "dh-soft dh-square", "rotate-ccw", true).disabled =
-        !p.busy;
+      btn(
+        controls,
+        "重置计时",
+        () => p.reset(t.mode),
+        "dh-soft dh-square",
+        "rotate-ccw",
+        true,
+      ).disabled = !p.busy;
+  }
+  private todos(parent: HTMLElement) {
+    const p = this.p;
+    let card = parent.querySelector<HTMLElement>(".dh-todos");
+    if (!card) {
+      card = box(parent, "dh-card dh-todos");
+      const header = box(card, "dh-heading");
+      el(header, "h2", "", "今日待办");
+      const count = box(header, "dh-todo-count");
+      count.setAttribute("aria-live", "polite");
+      count.title = "每天早上 6 点移出之前完成的待办，未完成的继续保留";
+      const list = box(card, "dh-task-list");
+      list.setAttribute("role", "list");
+      const add = box(card, "dh-compose");
+      const field = el(add, "input", "dh-new-todo");
+      field.type = "text";
+      field.placeholder = "添加待办";
+      field.setAttribute("aria-label", "新待办");
+      field.enterKeyHint = "done";
+      field.maxLength = 240;
+      const save = () => {
+        const text = field.value.trim();
+        if (text) {
+          field.value = "";
+          p.history.createTodo(text);
+          list.scrollTop = 0;
+        }
+        field.focus({ preventScroll: true });
+      };
+      const button = btn(add, "添加待办", save, "dh-square", "plus", true);
+      add.prepend(button);
+      field.onkeydown = (e) => {
+        if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+          e.preventDefault();
+          e.stopPropagation();
+          save();
+        }
+      };
+    }
+    const items = visibleTodos(p.data.todos);
+    const signature = JSON.stringify(items);
+    if (signature === this.taskKey && card.querySelector(".dh-task-list")!.childElementCount) return;
+    this.taskKey = signature;
+    const count = card.querySelector<HTMLElement>(".dh-todo-count")!;
+    const done = items.filter((t) => t.completed).length;
+    count.textContent = items.length ? "已完成 " + done + " / " + items.length : "";
+    const list = card.querySelector<HTMLElement>(".dh-task-list")!;
+    const previous = list.scrollTop;
+    list.replaceChildren();
+    if (!items.length) box(list, "dh-no-tasks", "今天想完成什么？");
+    for (const item of items) {
+      const row = box(list, "dh-task" + (item.completed ? " is-done" : ""));
+      row.setAttribute("role", "listitem");
+      const toggle = btn(
+        row,
+        (item.completed ? "撤销完成 " : "完成 ") + item.title,
+        () => {
+          this.taskChange = item.id;
+          p.history.saveTodo(item.id, { ...item, completed: item.completed ? null : key() });
+        },
+        "dh-task-toggle dh-square",
+        item.completed ? "check" : undefined,
+        true,
+      );
+      toggle.setAttribute("aria-pressed", String(!!item.completed));
+      const title = btn(row, item.title, () => editTodo(p, item), "dh-task-text");
+      title.setAttribute("aria-label", "编辑待办 " + item.title);
+      if (this.taskChange === item.id) {
+        tickTask(toggle, p.look);
+        toggle.focus({ preventScroll: true });
+      }
+    }
+    this.taskChange = undefined;
+    list.scrollTop = previous;
   }
   private pick(k: string) {
     this.selected = k;
@@ -195,8 +332,10 @@ export class Dashboard {
     btn(arrows, "上个月", () => this.pick(monthStart(selected, -1)), "dh-square", "chevron-left", true);
     btn(arrows, "今天", () => this.pick(today), "dh-today");
     btn(arrows, "下个月", () => this.pick(monthStart(selected, 1)), "dh-square", "chevron-right", true);
-    const grid = box(card, "dh-grid");
-    for (const s of weekdays) el(grid, "span", "dh-weekday", s);
+    const viewport = box(card, "dh-month-viewport");
+    const labels = box(viewport, "dh-weekdays");
+    for (const s of weekdays) el(labels, "span", "dh-weekday", s);
+    const grid = box(viewport, "dh-grid");
     const count = shift(start, 35) < monthStart(first, 1) ? 42 : 35;
     for (let i = 0; i < count; i++) {
       const k = shift(start, i),
@@ -293,17 +432,17 @@ export class Dashboard {
       b.title = md(k);
       b.setAttribute("aria-label", "选择 " + k);
     });
-    box(grid, "dh-col dh-tail", "连续");
+    box(grid, "dh-col dh-tail", "周最长").title = "所示周内最长连续打卡天数（周一至周日）";
     for (const h of this.habits) {
       this.habit(grid, h);
       for (const k of dates) {
-        const stage = day(data, k).marks[h.id] ?? 0;
+        const done = day(data, k).marks[h.id] === 2;
         const b = btn(
           grid,
-          h.name + " " + k + " " + stages[stage],
-          () => this.change(h, k, stage === 2 ? 0 : 2),
+          h.name + " " + k + (done ? " 已完成" : " 未完成"),
+          () => this.change(h, k, done ? 0 : 2),
           "dh-mark dh-i" + icons.indexOf(h.icon),
-          stage === 2 ? "check" : stage === 1 ? "minus" : undefined,
+          done ? "check" : undefined,
           true,
         );
         if (this.marked === k + "-" + h.id) {
@@ -311,13 +450,13 @@ export class Dashboard {
           this.marked = undefined;
         }
         b.disabled = k > today;
-        b.dataset.stage = String(stage);
-        b.setAttribute("aria-pressed", String(stage === 2));
+        b.dataset.stage = done ? "2" : "0";
+        b.setAttribute("aria-pressed", String(done));
       }
-      const run = streak(data, this.selected > today ? today : this.selected, h.id);
+      const longest = weeklyLongest(data, dates, h.id, today);
       const end = box(grid, "dh-tail dh-count");
       icon(end, "flame");
-      el(end, "span", "", String(run));
+      el(end, "span", "", String(longest));
     }
   }
 }

@@ -5,6 +5,7 @@ import {
   type Settings,
   type Stage,
   type Timer,
+  type Todo,
   initial,
   icons,
   key,
@@ -27,6 +28,7 @@ export function uid() {
   ).join("");
 }
 type Event =
+  | { kind: "todo"; id: string; task: Todo | null }
   | { kind: "focus"; id: string; parts: Timer["parts"]; round: boolean }
   | { kind: "habit"; habit: Habit }
   | { kind: "mark"; day: string; id: string; stage: Stage }
@@ -43,6 +45,14 @@ const fileName = (writer: string) => DIR + "/history-" + writer + ".json";
 const validDay = (v: string) =>
   typeof v === "string" && v >= "1900-01-01" && /^\d{4}-\d\d-\d\d$/.test(v) && key(date(v)) === v;
 const validHabit = (id: string) => typeof id === "string" && /^h[a-zA-Z0-9_-]{1,64}$/.test(id);
+// Old journals used 1 for partial progress. Preserve the timestamp of the
+// unchecked event so an older completed mark cannot reappear after sync.
+function binaryStage(value: Stage | 1): Stage {
+  return value === 1 ? 0 : value;
+}
+function readRecord(e: Item): Item {
+  return e?.kind === "mark" ? { ...e, stage: binaryStage(e.stage) } : e;
+}
 function valid(e: Item, writer: string) {
   if (
     !e ||
@@ -53,6 +63,21 @@ function valid(e: Item, writer: string) {
   )
     return false;
   switch (e.kind) {
+    case "todo": {
+      const t = e.task;
+      return (
+        typeof e.id === "string" &&
+        ID.test(e.id) &&
+        (t === null ||
+          (t?.id === e.id &&
+            typeof t.title === "string" &&
+            !!t.title.trim() &&
+            t.title.length <= 240 &&
+            Number.isSafeInteger(t.created) &&
+            t.created >= 0 &&
+            (t.completed === null || validDay(t.completed))))
+      );
+    }
     case "habit":
       return (
         validHabit(e.habit?.id) &&
@@ -63,7 +88,7 @@ function valid(e: Item, writer: string) {
         (e.habit.archived === undefined || typeof e.habit.archived === "boolean")
       );
     case "mark":
-      return validHabit(e.id) && validDay(e.day) && [0, 1, 2].includes(e.stage);
+      return validHabit(e.id) && validDay(e.day) && [0, 2].includes(e.stage);
     case "legacy":
       return (
         validDay(e.day) &&
@@ -98,19 +123,24 @@ function removed(e: Event, deleted: Set<string>) {
 // Optional metadata keeps version 2 records readable by older releases.
 function decode(raw: string, path: string): { records: Item[]; deletedHabits: string[] } {
   const j = JSON.parse(raw);
+  if (Array.isArray(j?.records)) j.records = j.records.map(readRecord);
   if (
     j?.version !== 2 ||
     !ID.test(j.writer) ||
     fileName(j.writer) !== path ||
     (j.deletedHabits !== undefined && !validDeletions(j.deletedHabits)) ||
     !Array.isArray(j.records) ||
-    !j.records.every((r: Item) => valid(r, j.writer))
+    !j.records.every((r: Item) => valid(r, j.writer)) ||
+    (j.todos !== undefined &&
+      (!Array.isArray(j.todos) || !j.todos.every((r: Item) => r?.kind === "todo" && valid(r, j.writer))))
   )
     throw Error("Invalid history");
-  return { records: j.records, deletedHabits: j.deletedHabits ?? [] };
+  return { records: j.records.concat(j.todos ?? []), deletedHabits: j.deletedHabits ?? [] };
 }
 function identity(e: Item) {
   switch (e.kind) {
+    case "todo":
+      return "t:" + e.id;
     case "habit":
       return "h:" + e.habit.id;
     case "mark":
@@ -174,6 +204,7 @@ export class History {
     if (!ID.test(this.local.writer) || !Array.isArray(this.local.pending))
       throw Error("Invalid local history");
     if (!validDeletions(this.local.deletedHabits ?? [])) throw Error("Invalid deleted habits");
+    this.local.pending = this.local.pending.map(readRecord);
     this.deleted = new Set(this.local.deletedHabits);
     this.lastAt = this.local.pending.reduce((n, e) => Math.max(n, e.at), 0);
   }
@@ -200,7 +231,8 @@ export class History {
         seed.push({ kind: "habit", habit: { ...h } });
     for (const [day, d] of Object.entries(data.days)) {
       if (d.ms >= MIN_FOCUS_MS) seed.push({ kind: "legacy", day, ms: d.ms, rounds: d.rounds });
-      for (const [id, stage] of Object.entries(d.marks)) seed.push({ kind: "mark", day, id, stage });
+      for (const [id, stage] of Object.entries(d.marks))
+        seed.push({ kind: "mark", day, id, stage: binaryStage(stage) });
     }
     this.local.migrated = true;
     const safe = seed.filter((e) =>
@@ -228,6 +260,9 @@ export class History {
       this.lastAt = Math.max(this.lastAt, e.at);
       if (removed(e, this.deleted)) continue;
       switch (e.kind) {
+        case "todo":
+          if (e.task) data.todos.push({ ...e.task });
+          break;
         case "focus": {
           const last = Object.keys(e.parts).sort().pop();
           for (const [d, ms] of Object.entries(e.parts)) add(d, ms, Number(e.round && d === last));
@@ -249,6 +284,13 @@ export class History {
     );
     return data;
   }
+  createTodo(title: string) {
+    const id = uid();
+    this.saveTodo(id, { id, title: title.trim(), created: Date.now(), completed: null });
+  }
+  saveTodo(id: string, task: Todo | null) {
+    this.add([{ kind: "todo", id, task: task && { ...task } }]);
+  }
   saveFocus(id: string, t: Timer) {
     if (t.start !== null || !qualifies(t)) return;
     this.add([
@@ -267,7 +309,7 @@ export class History {
     ]);
   }
   check(day: string, id: string, stage: Stage) {
-    this.add([{ kind: "mark", day, id, stage }]);
+    this.add([{ kind: "mark", day, id, stage: binaryStage(stage) }]);
   }
   private add(events: Event[], seed = false) {
     const batch = events.map((e) => ({
@@ -367,15 +409,20 @@ export class History {
         if (!(await vault.adapter.exists(DIR))) throw e;
       }
     }
-    const encode = (old: Item[]) =>
-      JSON.stringify({
+    const encode = (old: Item[]) => {
+      const entries = winners([...(this.files.get(path) ?? []), ...old, ...batch]).filter(
+        (e) => !removed(e, this.deleted),
+      );
+      // Older readers reject unknown event kinds in records. Keep tasks separate.
+      const todos = entries.filter((e) => e.kind === "todo");
+      return JSON.stringify({
         deletedHabits: this.deleted.size ? [...this.deleted] : undefined,
         version: 2,
         writer,
-        records: winners([...(this.files.get(path) ?? []), ...old, ...batch]).filter(
-          (e) => !removed(e, this.deleted),
-        ),
+        records: entries.filter((e) => e.kind !== "todo"),
+        todos: todos.length ? todos : undefined,
       });
+    };
     const file = vault.getFileByPath(path);
     let raw: string;
     if (file)

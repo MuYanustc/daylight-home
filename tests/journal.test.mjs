@@ -208,7 +208,7 @@ test("permanent deletion scrubs default and archived habits but keeps focus, oth
   const h = { ...initial().habits[0], name: "已归档的阅读", archived: true };
   d.j.edit(h);
   d.j.check(date, h.id, 2);
-  d.j.check("2025-01-02", h.id, 1);
+  d.j.check("2025-01-02", h.id, 2);
   d.j.check("2025-01-01", h.id, 0);
   d.j.check(date, "h1", 2);
   d.j.saveFocus(id, t);
@@ -315,4 +315,91 @@ test("malformed deletion lists cannot delete habits or be overwritten", async ()
   assert.equal(d.files.get(path), bad);
   assert(d.j.pending);
   assert.throws(() => d.j.deleteHabit(""), /Invalid habit/);
+});
+
+import { visibleTodos } from "../src/model.ts";
+test("06:00 local rollover keeps unfinished and post-midnight completions across New Year", () => {
+  const items = [null, "2024-12-31", "2025-01-01", "2024-12-30"].map((completed, i) => ({
+    id: String(i),
+    created: i,
+    completed,
+  }));
+  const list = (at) => visibleTodos(items, at).map((t) => t.id);
+  assert.deepEqual(list(new Date(2025, 0, 1, 5, 59, 59)), ["0", "2", "1"]);
+  assert.deepEqual(list(new Date(2025, 0, 1, 6)), ["0", "2"]);
+  assert.deepEqual(list(new Date(2025, 0, 4, 9)), ["0"]);
+});
+test("todo create, offline edit, sync, reopen, completion, undo and deletion are independent of habit records", async () => {
+  const a = device(),
+    b = device();
+  const transfer = async (src, dst) => {
+    await src.j.reload(true);
+    for (const [path, raw] of src.files) dst.files.set(path, raw);
+    await dst.j.reload(true);
+  };
+  assert.throws(() => a.j.createTodo("   "));
+  a.j.check(date, "h0", 2);
+  a.j.createTodo("  读书  ");
+  await transfer(a, b);
+  const raw = JSON.parse([...a.files.values()][0]);
+  assert.deepEqual(
+    raw.records.map((e) => e.kind),
+    ["mark"],
+  );
+  assert.equal(raw.todos.length, 1);
+  const [item] = b.j.snapshot(s).todos;
+  assert.equal(item.title, "读书");
+  b.vault.readonly = true;
+  b.j.saveTodo(item.id, { ...item, title: "读完第二章", completed: date });
+  await b.j.reload(true);
+  assert(b.j.pending);
+  b.vault.readonly = false;
+  b.j = b.open();
+  await transfer(b, a);
+  const done = a.j.snapshot(s).todos[0];
+  assert.equal(done.title, "读完第二章");
+  assert.equal(done.completed, date);
+  a.j.saveTodo(item.id, { ...done, completed: null });
+  await transfer(a, b);
+  assert.equal(b.j.snapshot(s).todos[0].completed, null);
+  b.j.saveTodo(item.id, null);
+  await transfer(b, a);
+  const reopened = a.open();
+  await reopened.reload(true);
+  assert.deepEqual(reopened.snapshot(s).todos, []);
+  assert.equal(reopened.snapshot(s).days[date].marks.h0, 2);
+});
+
+test("legacy partial marks are unchecked on migration, sync and restart without losing adjacent records", async () => {
+  const d = device();
+  const data = initial();
+  data.days[date] = { ms: 0, rounds: 0, marks: { h0: 1, h1: 2 } };
+  d.j.migrate(data);
+  await d.j.reload(true);
+  assert.deepEqual(d.j.snapshot(s).days[date].marks, { h1: 2 });
+  assert(![...d.files.values()].some((raw) => raw.includes('"stage":1')));
+  const writer = uid();
+  const record = { kind: "mark", id: "h0", day: date, writer, at: T, stage: 2 };
+  const path = "Daylight/history-" + writer + ".json";
+  const raw = JSON.stringify({
+    version: 2,
+    writer,
+    records: [record, { ...record, at: T + 1, stage: 1 }, { ...record, id: "h2" }],
+  });
+  d.files.set(path, raw);
+  await d.j.reload(true);
+  const snapshot = d.j.snapshot(s);
+  assert.deepEqual(snapshot.days[date].marks, { h1: 2, h2: 2 });
+  assert.equal(activity(snapshot, date, "marks"), 2);
+  assert.equal(statistics(snapshot, "全部", date).habits[0].longest, 0);
+  d.j.check(date, "h0", 2);
+  await d.j.reload(true);
+  assert.equal(d.j.snapshot(s).days[date].marks.h0, 2);
+  d.j.check(date, "h0", 0);
+  await d.j.reload(true);
+  const reopened = d.open();
+  await reopened.reload(true);
+  assert.deepEqual(reopened.snapshot(s).days[date].marks, { h1: 2, h2: 2 });
+  assert.equal(d.files.get(path), raw);
+  assert.deepEqual(d.errors, []);
 });

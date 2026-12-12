@@ -1,4 +1,5 @@
 import Daylight from "../src/main.ts";
+import { key } from "../src/model.ts";
 const p = new Daylight();
 // Only the in-memory preview participates in the simulated two-vault test.
 if (location.hash === "#test-sync")
@@ -17,6 +18,13 @@ select.onchange = () => {
   p.refresh();
 };
 void p.onload().then(() => {
+  if (location.hash !== "#test-sync") {
+    p.history.createTodo("整理本周笔记");
+    const item = p.data.todos[0];
+    p.history.saveTodo(item.id, { ...item, completed: key() });
+    p.history.createTodo("阅读一篇文献");
+    p.history.createTodo("完成论文初稿");
+  }
   if (innerWidth < 620) {
     select.value = "android";
     select.dispatchEvent(new Event("change"));

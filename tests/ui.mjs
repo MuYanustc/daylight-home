@@ -17,6 +17,9 @@ try {
   const click = (name) => btn(name).click();
   const check = async (device) => {
     await page.selectOption("#device", device);
+    assert.equal(await page.locator(".dh-mark").count(), 21);
+    assert.equal(await page.locator('.dh-mark:not([data-stage="0"], [data-stage="2"])').count(), 0);
+    assert.equal(await page.locator('.dh-mark[data-stage="0"] svg').count(), 0);
     const size = await page.locator(".dh-host").evaluate((e) => [e.clientWidth, e.scrollWidth]);
     assert.equal(size[0], size[1], device + " layout overflows");
     await page.locator(".dh-page").screenshot({ path: "dist/" + device + ".png" });
@@ -69,7 +72,8 @@ try {
   await page.locator(".dh-report").waitFor();
   assert.equal(await page.locator(".dh-heat-cell").count(), 365);
   assert.match(await page.locator(".dh-stat-row").last().textContent(), /散步.*1 天/);
-  for (const period of ["近 7 天", "近 30 天", "今年", "近一年", "全部", "近 90 天"]) await click(period);
+  for (const period of ["近 7 天", "近 30 天", "今年", "近一年", "全部", "近 90 天"])
+    await click(period);
   await page.getByLabel("热力图指标").selectOption("h0");
   await page.locator(".dh-heat-cell").last().hover();
   assert.match(await page.locator(".dh-legend").textContent(), /打卡/);
@@ -113,7 +117,9 @@ try {
       ),
     );
     await page.locator(".dh-page").screenshot({ path: "dist/theme.png", animations: "disabled" });
-    await page.locator(".dh-habits").screenshot({ path: "dist/hover-light.png", animations: "disabled" });
+    await page
+      .locator(".dh-habits")
+      .screenshot({ path: "dist/hover-light.png", animations: "disabled" });
     await click("看板");
     await page.mouse.move(0, 0);
     await page.locator(".dh-habits").screenshot({ path: "dist/stats.png", animations: "disabled" });
@@ -125,6 +131,43 @@ try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal(await habit.evaluate((el) => getComputedStyle(el).transitionDuration), "0s");
   }
+  const week = await browser.newPage({
+    viewport: { width: 1060, height: 920 },
+    reducedMotion: "reduce",
+  });
+  week.setDefaultTimeout(3500);
+  week.on("pageerror", (e) => errors.push(e.message));
+  await week.clock.install({ time: new Date(2026, 11, 12, 15) });
+  await week.goto(pathToFileURL(resolve("dist/Daylight.html")).href + "#test-sync");
+  const press = (name) => week.getByRole("button", { name, exact: true }).click();
+  const best = () => week.locator(".dh-week .dh-count").first().textContent();
+  assert.equal(await week.locator(".dh-week .dh-col.dh-tail").textContent(), "周最长");
+  const sat = "运动 2026-12-12 ";
+  await press(sat + "未完成");
+  assert.equal(await week.locator(".dh-week .dh-count").nth(1).textContent(), "1");
+  await press(sat + "已完成");
+  assert.equal(await week.locator(".dh-week .dh-count").nth(1).textContent(), "0");
+  assert(await week.getByRole("button", { name: "运动 2026-12-13 未完成" }).isDisabled());
+  await press("2026-12-06");
+  await press("阅读 2026-12-06 未完成");
+  await press("今天");
+  for (const n of ["07", "08", "09", "11", "12"]) await press("阅读 2026-12-" + n + " 未完成");
+  for (const n of ["07", "08", "09", "10", "11", "12", "13"]) {
+    await press("选择 2026-12-" + n);
+    assert.equal(await best(), "3");
+  }
+  await press("运动 2026-12-08 未完成");
+  assert.equal(await best(), "3");
+  await press("阅读 2026-12-10 未完成");
+  assert.equal(await best(), "6");
+  await press("阅读 2026-12-10 已完成");
+  assert.equal(await best(), "3");
+  await press("2026-12-06");
+  assert.equal(await best(), "1");
+  await press("2026-12-14");
+  assert.equal(await best(), "0");
+  await week.close();
+  console.log("Weekly best remains stable across selection and unrelated check-ins, updates on edits.");
   assert.deepEqual(errors, []);
   console.log(
     "Passed desktop / phone layout and timer, preferences, habit, board, calendar and weather flows.",

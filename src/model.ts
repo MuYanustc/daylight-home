@@ -1,6 +1,26 @@
 export type Mode = "focus" | "break" | "free";
-export type Stage = 0 | 1 | 2;
+export type Stage = 0 | 2;
 export type Look = "auto" | "windows" | "mac" | "android";
+export interface Todo {
+  id: string;
+  title: string;
+  created: number;
+  completed: string | null;
+}
+// Before 06:00 yesterday's completions are still visible. A task checked
+// after midnight belongs to today, even if it was created weeks ago.
+export function visibleTodos(items: Todo[], now = new Date()) {
+  const today = key(now);
+  const cutoff = now.getHours() < 6 ? shift(today, -1) : today;
+  return items
+    .filter((t) => !t.completed || t.completed >= cutoff)
+    .sort(
+      (a, b) =>
+        Number(!!a.completed) - Number(!!b.completed) ||
+        b.created - a.created ||
+        a.id.localeCompare(b.id),
+    );
+}
 export interface Habit {
   id: string;
   name: string;
@@ -26,6 +46,7 @@ export interface Settings {
   city?: City;
 }
 export interface Data {
+  todos: Todo[];
   settings: Settings;
   habits: Habit[];
   days: Record<string, Day>;
@@ -49,6 +70,7 @@ export const icons = [
 ];
 export function initial(): Data {
   return {
+    todos: [],
     settings: { focus: 25, break: 5, startup: true, hideHistoryFolder: true, look: "auto" },
     days: {},
     habits: ["阅读", "运动", "写作"].map((name, i) => ({ id: "h" + i, name, icon: icons[i] })),
@@ -78,19 +100,10 @@ export function day(data: Data, k: string): Day {
 }
 export function mark(data: Data, k: string, id: string, stage: Stage) {
   const entry = day(data, k);
-  if (stage) entry.marks[id] = stage;
+  if (stage === 2) entry.marks[id] = stage;
   else delete entry.marks[id];
   if (entry.ms || entry.rounds || Object.keys(entry.marks).length) data.days[k] = entry;
   else delete data.days[k];
-}
-export function streak(data: Data, k: string, id: string) {
-  if (k === key() && day(data, k).marks[id] !== 2) k = shift(k, -1);
-  let count = 0;
-  while (day(data, k).marks[id] === 2) {
-    count++;
-    k = shift(k, -1);
-  }
-  return count;
 }
 export function fresh(mode: Mode, s: Settings): Timer {
   return { mode, start: null, limit: mode === "free" ? 0 : s[mode] * 60000, parts: {} };
