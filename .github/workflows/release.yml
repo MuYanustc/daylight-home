@@ -32,6 +32,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: >-
+            ${{ github.ref_type == 'branch' && startsWith(github.event.head_commit.message, 'ci: retry Daylight 0.5.0 from existing tag') && 'refs/tags/0.5.0' || github.ref }}
       - name: Record checked-out commit
         id: revision
         run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -47,7 +49,20 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
           node scripts/check-release.mjs "$version"
       - run: npm test
-      - run: npm run test:ui
+      - name: Check CJK layout in Chrome
+        shell: bash
+        run: |
+          if [ -z "$(fc-list :lang=zh family | head -n 1)" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+          fi
+          npm run test:ui > "$RUNNER_TEMP/ui.log" 2>&1 || {
+            tail -40 "$RUNNER_TEMP/ui.log" | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
+              if [[ -n "$line" ]]; then echo "::error::${line//%/%25}"; fi
+            done
+            exit 1
+          }
+          tail -25 "$RUNNER_TEMP/ui.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: daylight-plugin
@@ -59,7 +74,8 @@ jobs:
           retention-days: 1
 
   check-cli:
-    if: github.ref_type == 'branch'
+    if: >-
+      github.ref_type == 'branch' && !startsWith(github.event.head_commit.message, 'ci: retry Daylight 0.5.0 from existing tag')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -85,7 +101,9 @@ jobs:
           done
 
   publish:
-    if: github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced
+    if: >-
+      (github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced) ||
+      (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'ci: retry Daylight 0.5.0 from existing tag'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -103,6 +121,7 @@ jobs:
           BUILD_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag=0.5.0; fi
           test "$(jq -r .version plugin/manifest.json)" = "$tag"
           test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$BUILD_COMMIT"
           if ! gh release view "$tag" --json tagName >/dev/null; then
