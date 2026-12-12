@@ -1,106 +1,231 @@
-import {Modal,Notice} from "obsidian";
-import Daylight,{getJson} from "./main.ts";
-import {type Habit,type Look,fresh,icons} from "./model.ts";
-import {searchCities} from "./weather.ts";
-import {el,btn,box} from "./dom.ts";
+import { Modal, Notice } from "obsidian";
+import Daylight, { getJson } from "./main.ts";
+import { type Habit, type Look, fresh, icons } from "./model.ts";
+import { searchCities } from "./weather.ts";
+import { el, btn, box } from "./dom.ts";
 
-function modal(p:Daylight,title:string){
-  const m=new Modal(p.app);m.open();m.titleEl.textContent=title;
-  m.contentEl.classList.add("dh-options");return m;
+function modal(p: Daylight, title: string) {
+  const m = new Modal(p.app);
+  m.open();
+  m.titleEl.textContent = title;
+  m.contentEl.classList.add("dh-options");
+  return m;
 }
-export function confirmReset(p:Daylight,yes:()=>void) {
-  const m=modal(p,"放弃本次计时？");
-  box(m.contentEl,"dh-muted","这段时间将不计入专注。如果需要保留，请取消后点击结束并保存。");
-  const row=box(m.contentEl,"dh-actions");
-  btn(row,"取消",()=>m.close());btn(row,"放弃计时",()=>{yes();m.close();},"dh-danger");
+export function confirmReset(p: Daylight, yes: () => void) {
+  const m = modal(p, "放弃本次计时？");
+  box(m.contentEl, "dh-muted", "这段时间将不计入专注。如果需要保留，请取消后点击结束并保存。");
+  const row = box(m.contentEl, "dh-actions");
+  btn(row, "取消", () => m.close());
+  btn(
+    row,
+    "放弃计时",
+    () => {
+      yes();
+      m.close();
+    },
+    "dh-danger",
+  );
 }
-export function habitEditor(p:Daylight,h?:Habit){
-  const m=modal(p,h?"编辑习惯":"添加习惯"),root=m.contentEl;
-  const field=el(root,"input","dh-name");field.value=h?.name??"";field.placeholder="例如，阅读 20 分钟";
-  field.maxLength=36;field.setAttribute("aria-label","习惯名称");
-  let selected=h?.icon??icons[0];
-  const choices=box(root,"dh-choices");
-  const choose=()=>{
+export function habitEditor(p: Daylight, h?: Habit) {
+  const m = modal(p, h ? "编辑习惯" : "添加习惯"),
+    root = m.contentEl;
+  const field = el(root, "input", "dh-name");
+  field.value = h?.name ?? "";
+  field.placeholder = "例如，阅读 20 分钟";
+  field.maxLength = 36;
+  field.setAttribute("aria-label", "习惯名称");
+  let selected = h?.icon ?? icons[0];
+  const choices = box(root, "dh-choices");
+  const choose = () => {
     choices.replaceChildren();
-    icons.forEach((ic,i)=>{
-      const b=btn(choices,["阅读","运动","写作","饮水","睡眠","步行","音乐","自然"][i],()=>{selected=ic;choose();},"dh-symbol dh-i"+i,ic,true);
-      b.setAttribute("aria-pressed",String(ic===selected));
+    icons.forEach((ic, i) => {
+      const b = btn(
+        choices,
+        ["阅读", "运动", "写作", "饮水", "睡眠", "步行", "音乐", "自然"][i],
+        () => {
+          selected = ic;
+          choose();
+        },
+        "dh-symbol dh-i" + i,
+        ic,
+        true,
+      );
+      b.setAttribute("aria-pressed", String(ic === selected));
     });
-  };choose();
-  const actions=box(root,"dh-actions");
-  if(h)btn(actions,"归档",()=>{h.archived=true;p.save();m.close();},"dh-danger");
-  const save=()=>{
-    const name=field.value.trim();
-    if(!name){field.focus();return;}
-    if(p.data.habits.some(x=>!x.archived&&x!==h&&x.name===name)){new Notice("已有同名习惯");return;}
-    if(h)Object.assign(h,{name,icon:selected});
-    else p.data.habits.push({id:"h"+Date.now().toString(36),name,icon:selected});
-    p.save();m.close();
   };
-  btn(actions,"取消",()=>m.close());btn(actions,"保存",save,"dh-primary");
-  field.onkeydown=e=>{if(!e.isComposing&&e.key==="Enter")save();};
+  choose();
+  const actions = box(root, "dh-actions");
+  if (h)
+    btn(
+      actions,
+      "归档",
+      () => {
+        h.archived = true;
+        p.save();
+        m.close();
+      },
+      "dh-danger",
+    );
+  const save = () => {
+    const name = field.value.trim();
+    if (!name) {
+      field.focus();
+      return;
+    }
+    if (p.data.habits.some((x) => !x.archived && x !== h && x.name === name)) {
+      new Notice("已有同名习惯");
+      return;
+    }
+    if (h) Object.assign(h, { name, icon: selected });
+    else p.data.habits.push({ id: "h" + Date.now().toString(36), name, icon: selected });
+    p.save();
+    m.close();
+  };
+  btn(actions, "取消", () => m.close());
+  btn(actions, "保存", save, "dh-primary");
+  field.onkeydown = (e) => {
+    if (!e.isComposing && e.key === "Enter") save();
+  };
   field.focus();
 }
-export function weatherEditor(p:Daylight,after?:()=>void) {
-  const m=modal(p,"天气城市"),root=m.contentEl,s=p.data.settings;
-  if(s.city){
-    box(root,"dh-current",s.city.name);
-    const row=box(root,"dh-actions");
-    btn(row,"关闭天气",()=>{delete s.city;p.cityChanged();p.save();after?.();m.close();});
-    btn(row,"立即刷新",()=>{void p.updateWeather(true);m.close();},"dh-primary");
+export function weatherEditor(p: Daylight, after?: () => void) {
+  const m = modal(p, "天气城市"),
+    root = m.contentEl,
+    s = p.data.settings;
+  if (s.city) {
+    box(root, "dh-current", s.city.name);
+    const row = box(root, "dh-actions");
+    btn(row, "关闭天气", () => {
+      delete s.city;
+      p.cityChanged();
+      p.save();
+      after?.();
+      m.close();
+    });
+    btn(
+      row,
+      "立即刷新",
+      () => {
+        void p.updateWeather(true);
+        m.close();
+      },
+      "dh-primary",
+    );
   }
-  box(root,"dh-muted","搜索会将城市名发送给 Open-Meteo。选定后，只用城市坐标查询天气。");
-  const group=box(root,"dh-search"),field=el(group,"input","dh-name");
-  field.placeholder="输入城市名或拼音";field.maxLength=80;field.setAttribute("aria-label","城市名");
-  const go=btn(group,"搜索",()=>void search(),"dh-primary");
-  const results=box(root,"dh-results");
-  async function search(){
-    if(!field.value.trim()||go.disabled)return;
-    go.disabled=true;results.textContent="正在搜索…";
-    try{
-      const list=await searchCities(field.value,getJson);
-      results.textContent=list.length?"":"未找到城市，请尝试拼音或英文。";
-      for(const c of list)btn(results,c.name,()=>{
-        s.city=c;p.cityChanged();p.save();after?.();m.close();
-      },"","map-pin");
-    }catch{results.textContent="暂时无法连接天气服务，请稍后重试。";}
-    finally{go.disabled=false;}
+  box(root, "dh-muted", "搜索会将城市名发送给 Open-Meteo。选定后，只用城市坐标查询天气。");
+  const group = box(root, "dh-search"),
+    field = el(group, "input", "dh-name");
+  field.placeholder = "输入城市名或拼音";
+  field.maxLength = 80;
+  field.setAttribute("aria-label", "城市名");
+  const go = btn(group, "搜索", () => void search(), "dh-primary");
+  const results = box(root, "dh-results");
+  async function search() {
+    if (!field.value.trim() || go.disabled) return;
+    go.disabled = true;
+    results.textContent = "正在搜索…";
+    try {
+      const list = await searchCities(field.value, getJson);
+      results.textContent = list.length ? "" : "未找到城市，请尝试拼音或英文。";
+      for (const c of list)
+        btn(
+          results,
+          c.name,
+          () => {
+            s.city = c;
+            p.cityChanged();
+            p.save();
+            after?.();
+            m.close();
+          },
+          "",
+          "map-pin",
+        );
+    } catch {
+      results.textContent = "暂时无法连接天气服务，请稍后重试。";
+    } finally {
+      go.disabled = false;
+    }
   }
-  field.onkeydown=e=>{if(!e.isComposing&&e.key==="Enter")void search();};
-  const a=el(root,"a","dh-source","天气数据由 Open-Meteo 提供");a.href="https://open-meteo.com/";a.target="_blank";a.rel="noopener noreferrer";
-  if(!s.city)field.focus();
+  field.onkeydown = (e) => {
+    if (!e.isComposing && e.key === "Enter") void search();
+  };
+  const a = el(root, "a", "dh-source", "天气数据由 Open-Meteo 提供");
+  a.href = "https://open-meteo.com/";
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  if (!s.city) field.focus();
 }
-export function preferences(p:Daylight){settings(modal(p,"主页设置").contentEl,p);}
-export function settings(root:HTMLElement,p:Daylight){
+export function preferences(p: Daylight) {
+  settings(modal(p, "主页设置").contentEl, p);
+}
+export function settings(root: HTMLElement, p: Daylight) {
   root.classList.add("dh-options");
-  const s=p.data.settings;
-  const row=(text:string)=>{const r=el(root,"label","dh-option");el(r,"span","",text);return r;};
-  const startup=el(row("启动时打开主页"),"input");startup.type="checkbox";startup.checked=s.startup;
-  startup.onchange=()=>{s.startup=startup.checked;p.save();};
-  const look=el(row("界面风格"),"select","dropdown");
-  for(const [v,t] of Object.entries({auto:"跟随系统",mac:"macOS",windows:"Windows",android:"Android"})){
-    const option=el(look,"option","",t);option.value=v;
+  const s = p.data.settings;
+  const row = (text: string) => {
+    const r = el(root, "label", "dh-option");
+    el(r, "span", "", text);
+    return r;
+  };
+  const startup = el(row("启动时打开主页"), "input");
+  startup.type = "checkbox";
+  startup.checked = s.startup;
+  startup.onchange = () => {
+    s.startup = startup.checked;
+    p.save();
+  };
+  const look = el(row("界面风格"), "select", "dropdown");
+  for (const [v, t] of Object.entries({
+    auto: "跟随系统",
+    mac: "macOS",
+    windows: "Windows",
+    android: "Android",
+  })) {
+    const option = el(look, "option", "", t);
+    option.value = v;
   }
-  look.value=s.look;look.onchange=()=>{s.look=look.value as Look;p.save();};
-  for(const mode of ["focus","break"] as const){
-    const field=el(row(mode==="focus"?"番茄时长（分钟）":"休息时长（分钟）"),"input");
-    field.type="number";field.min="1";field.max="180";field.value=String(s[mode]);
-    field.onchange=()=>{
-      s[mode]=Math.max(1,Math.min(180,Math.round(Number(field.value)||s[mode])));
-      field.value=String(s[mode]);
-      if(!p.busy){p.timer=fresh(p.timer.mode,s);p.persistTimer();}
+  look.value = s.look;
+  look.onchange = () => {
+    s.look = look.value as Look;
+    p.save();
+  };
+  for (const mode of ["focus", "break"] as const) {
+    const field = el(row(mode === "focus" ? "番茄时长（分钟）" : "休息时长（分钟）"), "input");
+    field.type = "number";
+    field.min = "1";
+    field.max = "180";
+    field.value = String(s[mode]);
+    field.onchange = () => {
+      s[mode] = Math.max(1, Math.min(180, Math.round(Number(field.value) || s[mode])));
+      field.value = String(s[mode]);
+      if (!p.busy) {
+        p.timer = fresh(p.timer.mode, s);
+        p.persistTimer();
+      }
       p.save();
     };
   }
-  if(p.busy)box(root,"dh-muted","修改时长会在下次计时生效。");
-  const city=btn(root,"",()=>weatherEditor(p,update),"dh-location","cloud-sun");
-  function update(){city.lastElementChild!.textContent=s.city?.name??"设置天气城市";}
+  if (p.busy) box(root, "dh-muted", "修改时长会在下次计时生效。");
+  const city = btn(root, "", () => weatherEditor(p, update), "dh-location", "cloud-sun");
+  function update() {
+    city.lastElementChild!.textContent = s.city?.name ?? "设置天气城市";
+  }
   update();
-  const archived=p.data.habits.filter(h=>h.archived);
-  if(archived.length){
-    box(root,"dh-muted","已归档的习惯");
-    for(const h of archived)btn(root,"恢复 "+h.name,()=>{
-      delete h.archived;p.save();root.replaceChildren();settings(root,p);
-    },"dh-location","archive-restore");
+  const archived = p.data.habits.filter((h) => h.archived);
+  if (archived.length) {
+    box(root, "dh-muted", "已归档的习惯");
+    for (const h of archived)
+      btn(
+        root,
+        "恢复 " + h.name,
+        () => {
+          delete h.archived;
+          p.save();
+          root.replaceChildren();
+          settings(root, p);
+        },
+        "dh-location",
+        "archive-restore",
+      );
   }
 }
