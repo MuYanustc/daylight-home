@@ -16,7 +16,8 @@ try {
   await p.goto(pathToFileURL("dist/Daylight.html").href + "#test-sync");
   await p.locator(".dh-clock").waitFor();
   const click = (name) => p.getByRole("button", { name, exact: true }).click();
-  const closed = () => p.locator("dialog").waitFor({ state: "detached" });
+  // The memo, year picker and preview can overlap until their close events run.
+  const closed = () => p.waitForFunction(() => !document.querySelector("dialog"));
   const save = async () => {
     await click("保存");
     await closed();
