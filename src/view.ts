@@ -313,7 +313,6 @@ export class Dashboard {
       el(header, "h2", "", "待办");
       const count = box(header, "dh-todo-count");
       count.setAttribute("aria-live", "polite");
-      count.title = "每天早上 6 点移出之前完成的待办，未完成的继续保留";
       const list = box(card, "dh-task-list");
       list.setAttribute("role", "list");
       const add = box(card, "dh-compose");
@@ -385,7 +384,10 @@ export class Dashboard {
         }
       };
     }
-    const items = visibleTodos(p.data.todos);
+    const cutoffHour = p.data.settings.cleanupHour ?? 6;
+    const items = visibleTodos(p.data.todos, new Date(), cutoffHour);
+    card.querySelector<HTMLElement>(".dh-todo-count")!.title =
+      "每天 " + cutoffHour + " 点移出之前完成的待办，未完成的继续保留";
     // Each row binds its platform gestures when created. Keep the composer mounted.
     const signature = JSON.stringify([
       p.look,

@@ -9,11 +9,12 @@ export interface Todo {
   completed: string | null;
   remindAt?: number;
 }
-// Before 06:00 yesterday's completions are still visible. A task checked
-// after midnight belongs to today, even if it was created weeks ago.
-export function visibleTodos(items: Todo[], now = new Date()) {
+// Before the cleanup hour (06:00 by default) yesterday's completions are still
+// visible. A task checked after midnight belongs to today, even if it was
+// created weeks ago.
+export function visibleTodos(items: Todo[], now = new Date(), cutoffHour = 6) {
   const today = key(now);
-  const cutoff = now.getHours() < 6 ? shift(today, -1) : today;
+  const cutoff = now.getHours() < cutoffHour ? shift(today, -1) : today;
   return items
     .filter((t) => !t.completed || t.completed >= cutoff)
     .sort(
@@ -53,6 +54,11 @@ export interface Settings {
   city?: City;
   memoPath?: string;
   chime?: boolean;
+  autoBreak?: boolean;
+  autoNext?: boolean;
+  defaultMode?: "focus" | "free";
+  cleanupHour?: number;
+  attachmentPath?: string;
 }
 export interface Data {
   todos: Todo[];

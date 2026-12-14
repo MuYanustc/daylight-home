@@ -227,9 +227,9 @@ export async function quickMemo(p: Daylight) {
         return;
       }
       if (!active || !blob) return;
+      const custom = p.data.settings.attachmentPath;
       const asset =
-        folder +
-        "附件/" +
+        (custom ? custom.replace(/\/+$/, "") + "/" : folder + "附件/") +
         key().slice(0, 7) +
         "/" +
         uid() +

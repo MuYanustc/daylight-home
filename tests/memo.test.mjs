@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { memos, writeMemo, validMemoPath } from "../src/memo-format.ts";
+import { memos, writeMemo, validMemoPath, validAttachmentPath } from "../src/memo-format.ts";
 const a = "1".repeat(24),
   b = "2".repeat(24),
   c = "3".repeat(24);
@@ -17,6 +17,11 @@ test("memo directory is vault-relative and Markdown only", () => {
     "x//b.md",
   ])
     assert.ok(!validMemoPath(p));
+});
+test("attachment directory allows empty and folder paths without Markdown suffix", () => {
+  for (const p of ["", "Assets", "00_Inbox/附件", "a.md"]) assert.ok(validAttachmentPath(p));
+  for (const p of [".hidden", "/Assets", "a//b", "../up", "D:\\a", "a/", ".obsidian/x", " x "])
+    assert.ok(!validAttachmentPath(p));
 });
 test("memo insert, edit and removal preserve unrelated Markdown and reject stale edits", () => {
   const intro = "# 随手记\n\n外部内容 [[双链]]";

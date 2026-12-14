@@ -141,7 +141,9 @@ export default class Daylight extends Plugin {
     this.data = initial();
     this.data.settings = { ...initial().settings, ...saved?.settings };
     const stored = this.app.loadLocalStorage(TIMER);
-    this.timer = stored?.parts ? stored : fresh(stored?.mode ?? "focus", this.data.settings);
+    this.timer = stored?.parts
+      ? stored
+      : fresh(stored?.mode ?? this.data.settings.defaultMode ?? "focus", this.data.settings);
     if (this.timer.start !== null || banked(this.timer) > 0 || stored?.session)
       this.activeId = stored?.session ?? uid();
     if (!this.activeId)
@@ -151,6 +153,7 @@ export default class Daylight extends Plugin {
       () => this.applyHistory(),
       (msg) => new Notice(msg),
     );
+    this.history.cutoffHour = this.data.settings.cleanupHour ?? 6;
     await this.updateRange();
     if (this.timer.start !== null) {
       const last = Number.isSafeInteger(stored.checkpoint) ? stored.checkpoint : this.timer.start;
@@ -261,6 +264,7 @@ export default class Daylight extends Plugin {
     if (revision !== this.revision || this.disposed) return;
     if (!data?.settings || typeof data.settings !== "object" || Array.isArray(data.settings)) return;
     this.data.settings = { ...initial().settings, ...data.settings };
+    this.history.cutoffHour = this.data.settings.cleanupHour ?? 6;
     this.updateExplorer();
     if (!this.busy)
       this.timer = { ...fresh(this.timer.mode, this.data.settings), taskId: this.timer.taskId };
@@ -269,6 +273,7 @@ export default class Daylight extends Plugin {
   save() {
     this.revision++;
     const settings = JSON.parse(JSON.stringify(this.data.settings));
+    this.history.cutoffHour = settings.cleanupHour ?? 6;
     this.writes = this.writes
       .then(async () => this.saveData({ ...(await this.loadData()), settings }))
       .catch(() => {
@@ -321,7 +326,7 @@ export default class Daylight extends Plugin {
       this.alerts.clearTimer();
       if (start && this.timer.mode === "break") {
         this.activeId = undefined;
-        this.timer = fresh("focus", this.data.settings);
+        this.timer = fresh(this.data.settings.defaultMode ?? "focus", this.data.settings);
       }
       this.timer.taskId = id;
       if (start && this.timer.start === null) this.toggle();
@@ -372,6 +377,12 @@ export default class Daylight extends Plugin {
     this.timer = next;
     this.persistTimer();
     if (t.limit && banked(t) >= t.limit) {
+      // Only a fully elapsed countdown chains into the next session.
+      if (t.mode === "break" ? this.data.settings.autoNext : this.data.settings.autoBreak) {
+        this.activeId = uid();
+        this.timer.start = Date.now();
+        this.persistTimer();
+      }
       this.alerts.finish(t, next);
       return;
     }

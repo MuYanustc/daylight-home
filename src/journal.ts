@@ -293,6 +293,8 @@ export class History {
   private links = new Map<string, Links>();
   private months: Set<string> | null = null;
   private bad = new Set<string>();
+  // Mirrors settings.cleanupHour so task-linked months follow the todo cutoff.
+  cutoffHour = 6;
   // null requests the full archive. A bounded view always includes the current and prior month.
   setRange(dates: string[] | null) {
     const next =
@@ -596,7 +598,11 @@ export class History {
           .concat(this.local.pending)
           .filter((e) => e.kind === "todo"),
       );
-      const live = visibleTodos(state.flatMap((e) => (e.kind === "todo" && e.task ? [e.task] : [])));
+      const live = visibleTodos(
+        state.flatMap((e) => (e.kind === "todo" && e.task ? [e.task] : [])),
+        new Date(),
+        this.cutoffHour,
+      );
       for (const [file, links] of this.links) {
         const writer = SHARD.exec(file)![1];
         for (const task of live)

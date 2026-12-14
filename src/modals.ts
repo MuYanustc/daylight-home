@@ -1,4 +1,4 @@
-import { annualPath, validMemoPath } from "./memo-format.ts";
+import { annualPath, validMemoPath, validAttachmentPath } from "./memo-format.ts";
 import { Modal, Notice } from "obsidian";
 import Daylight, { getJson } from "./main.ts";
 import {
@@ -372,6 +372,46 @@ export function settings(root: HTMLElement, p: Daylight) {
   }
   box(root, "dh-muted", "单次专注满 10 分钟才计入统计，暂停和休息不计入。");
   if (p.busy) box(root, "dh-muted", "修改时长会在下次计时生效。");
+  const defaultMode = el(row("默认计时模式"), "select", "dropdown");
+  el(defaultMode, "option", "", "番茄钟").value = "focus";
+  el(defaultMode, "option", "", "正计时").value = "free";
+  defaultMode.value = s.defaultMode ?? "focus";
+  defaultMode.onchange = () => {
+    s.defaultMode = defaultMode.value as "focus" | "free";
+    p.save();
+  };
+  const autoBreak = el(row("番茄完成后自动开始休息"), "input");
+  autoBreak.type = "checkbox";
+  autoBreak.checked = !!s.autoBreak;
+  autoBreak.onchange = () => {
+    s.autoBreak = autoBreak.checked;
+    p.save();
+  };
+  box(root, "dh-muted", "只在番茄倒计时正常走完时自动开始；提前结束或重置不会自动开始。");
+  const autoNext = el(row("休息结束后自动开始下一轮"), "input");
+  autoNext.type = "checkbox";
+  autoNext.checked = !!s.autoNext;
+  autoNext.onchange = () => {
+    s.autoNext = autoNext.checked;
+    p.save();
+  };
+  box(root, "dh-muted", "只在休息倒计时正常走完时自动开始；跳过休息不会自动开始。");
+  const cleanup = el(row("待办清理时间（点）"), "input");
+  cleanup.type = "number";
+  cleanup.min = "0";
+  cleanup.max = "23";
+  cleanup.value = String(s.cleanupHour ?? 6);
+  cleanup.onchange = () => {
+    const hour = Math.round(Number(cleanup.value));
+    s.cleanupHour = Number.isFinite(hour) ? Math.max(0, Math.min(23, hour)) : (s.cleanupHour ?? 6);
+    cleanup.value = String(s.cleanupHour);
+    p.save();
+  };
+  box(
+    root,
+    "dh-muted",
+    "每天到达该时刻后，之前完成的待办移出首页；凌晨完成的保留到该时刻；未完成不受影响。",
+  );
   const interval = el(row("计时进度保存间隔"), "select", "dropdown");
   for (const seconds of [5, 15, 30, 60, 120, 300]) {
     const label = seconds < 60 ? seconds + " 秒" : seconds / 60 + " 分钟";
@@ -411,6 +451,21 @@ export function settings(root: HTMLElement, p: Daylight) {
     updateHint();
     p.save();
   };
+  const attachments = el(row("图片附件目录"), "input", "dh-attachment-path");
+  attachments.type = "text";
+  attachments.value = s.attachmentPath ?? "";
+  attachments.placeholder = "留空跟随速记文件所在目录";
+  attachments.onchange = () => {
+    const v = attachments.value.trim();
+    if (!validAttachmentPath(v)) {
+      attachments.value = s.attachmentPath ?? "";
+      new Notice("请输入库内的附件目录路径");
+      return;
+    }
+    s.attachmentPath = v;
+    p.save();
+  };
+  box(root, "dh-muted", "新图片按月子文件夹存放；留空跟随速记文件所在目录。已插入的图片不受影响。");
   const city = btn(root, "", () => weatherEditor(p, update), "dh-location", "cloud-sun");
   function update() {
     city.lastElementChild!.textContent = s.city?.name ?? "设置天气城市";
@@ -532,7 +587,8 @@ export function pickTask(p: Daylight) {
     b.setAttribute("aria-pressed", String(p.timer.taskId === id));
   };
   option("自由专注");
-  for (const t of visibleTodos(p.data.todos)) if (!t.completed) option(t.title, t.id);
+  for (const t of visibleTodos(p.data.todos, new Date(), p.data.settings.cleanupHour ?? 6))
+    if (!t.completed) option(t.title, t.id);
   const row = box(m.contentEl, "dh-compose");
   const input = el(row, "input", "dh-new-todo");
   input.placeholder = "新建并关联待办";
@@ -575,7 +631,9 @@ export function backfillFocus(p: Daylight) {
   el(taskRow, "span", "", "关联待办");
   const task = el(taskRow, "select", "dropdown");
   el(task, "option", "", "自由专注").value = "";
-  for (const t of visibleTodos(p.data.todos).filter((t) => !t.completed))
+  for (const t of visibleTodos(p.data.todos, new Date(), p.data.settings.cleanupHour ?? 6).filter(
+    (t) => !t.completed,
+  ))
     el(task, "option", "", t.title).value = t.id;
   box(root, "dh-muted", "补记计入所选日期的专注时长，不增加番茄轮数，满 10 分钟才能保存。");
   const error = box(root, "dh-sync-alert");

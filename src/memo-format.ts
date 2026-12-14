@@ -1,11 +1,15 @@
 import { key, pad } from "./model.ts";
-export function validMemoPath(path: string) {
+// Vault-relative segments: non-empty, not hidden, no illegal characters.
+export function validAttachmentPath(path: string) {
   return (
-    /\.md$/i.test(path) &&
+    path === "" ||
     path
       .split("/")
       .every((s) => s && !s.startsWith(".") && s.trim() === s && !/[\\:*?"<>|#^[\]\x00-\x1f]/.test(s))
   );
+}
+export function validMemoPath(path: string) {
+  return /\.md$/i.test(path) && validAttachmentPath(path);
 }
 export interface Memo {
   id: string;

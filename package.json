@@ -8,7 +8,7 @@
     "dev": "node scripts/build.mjs --watch",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "preview": "node scripts/preview.mjs",
-    "test:ui": "npm run preview && node tests/ui.mjs && node tests/backfill.mjs && node tests/touch.mjs && node tests/handoff.mjs && node tests/todos.mjs && node tests/preview-flow.mjs && node tests/review.mjs && node tests/habit-detail.mjs && node tests/storage.mjs"
+    "test:ui": "npm run preview && node tests/ui.mjs && node tests/backfill.mjs && node tests/config.mjs && node tests/touch.mjs && node tests/handoff.mjs && node tests/todos.mjs && node tests/preview-flow.mjs && node tests/review.mjs && node tests/habit-detail.mjs && node tests/storage.mjs"
   },
   "type": "module",
   "engines": {

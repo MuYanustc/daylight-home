@@ -14,6 +14,7 @@ import {
   finish,
   elapsed,
   clock,
+  visibleTodos,
 } from "../src/model.ts";
 
 test("Monday weeks, leap day, December rollover", () => {
@@ -43,6 +44,18 @@ test("cross-midnight sessions split by local day", () => {
   finish(t, d, t.start + 600000);
   assert.equal(d.days["2026-12-31"].ms, 60000);
   assert.equal(d.days["2027-01-01"].ms, 540000);
+});
+test("custom cleanup hour shifts the todo rollover, default stays at 06:00", () => {
+  const items = [null, "2026-12-13", "2026-12-14"].map((completed, i) => ({
+    id: String(i),
+    created: i,
+    completed,
+  }));
+  const list = (at, hour) => visibleTodos(items, at, hour).map((t) => t.id);
+  assert.deepEqual(list(new Date(2026, 11, 14, 5), 4), ["0", "2"]);
+  assert.deepEqual(list(new Date(2026, 11, 14, 3), 4), ["0", "2", "1"]);
+  assert.deepEqual(list(new Date(2026, 11, 14, 5)), ["0", "2", "1"]);
+  assert.deepEqual(list(new Date(2026, 11, 14, 6)), ["0", "2"]);
 });
 test("partial work counts, no full pomodoro, discard leaves no record", () => {
   const d = initial();
