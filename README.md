@@ -1,4 +1,4 @@
-# Daylight 主页 · 0.5.2
+# Daylight 主页 · 0.5.3
 
 适用于 Obsidian 1.8.7 及以上。以独立标签页展示当天的专注、待办、习惯与日历。启用 Cupertino 可沿用它的配色和阴影，其他主题也能使用。无需 Dataview、Templater 或额外的看板插件。
 
