@@ -664,3 +664,55 @@ test("a damaged archive keeps its body pending without blocking independent file
   assert.doesNotMatch(d.files.get(active), /保留原文/);
   assert.match(d.files.get(month), /保留原文/);
 });
+
+test("backfilled free focus lands in its own month without rounds and links the task", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const d = device(),
+    id = d.j.createTodo("补记任务"),
+    past = "2024-11-20";
+  const backfill = (taskId) => ({
+    mode: "free",
+    start: null,
+    limit: 0,
+    parts: { [past]: 30 * M },
+    taskId,
+  });
+  d.j.saveFocus(uid(), backfill());
+  await d.j.reload(true);
+  assert.ok([...d.files.keys()].some((p) => p.endsWith("/history/2024-11.json")));
+  assert.deepEqual(d.j.snapshot(s).days[past], { ms: 30 * M, rounds: 0, marks: {} });
+  d.j.saveFocus(uid(), backfill(id));
+  await d.j.reload(true);
+  const data = d.j.snapshot(s);
+  assert.equal(data.days[past].ms, 60 * M);
+  assert.equal(data.days[past].rounds, 0);
+  assert.deepEqual(taskTime(data, id, past), { today: 30 * M, total: 30 * M });
+  const index = JSON.parse([...d.files.entries()].find(([p]) => p.endsWith("/todos.json"))[1]);
+  assert.deepEqual(index.links[id], ["2024-11"]);
+  assert.deepEqual(d.errors, []);
+});
+
+test("cross-month backfill splits per month and pinned months survive range trimming", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T });
+  const d = device();
+  await d.j.setRange([]);
+  d.j.saveFocus(uid(), {
+    mode: "free",
+    start: null,
+    limit: 0,
+    parts: { "2024-05-31": 20 * M, "2024-06-01": 15 * M },
+  });
+  const saved = d.j.snapshot(s);
+  assert.deepEqual(saved.days["2024-05-31"], { ms: 20 * M, rounds: 0, marks: {} });
+  assert.deepEqual(saved.days["2024-06-01"], { ms: 15 * M, rounds: 0, marks: {} });
+  await d.j.reload(true);
+  assert.ok([...d.files.keys()].some((p) => p.endsWith("/history/2024-05.json")));
+  assert.ok([...d.files.keys()].some((p) => p.endsWith("/history/2024-06.json")));
+  assert.deepEqual(d.j.snapshot(s).days, {});
+  await d.j.setRange(["2024-05-31", "2024-06-06"]);
+  await d.j.reload(true);
+  const pinned = d.j.snapshot(s);
+  assert.equal(pinned.days["2024-05-31"].ms, 20 * M);
+  assert.equal(pinned.days["2024-06-01"].ms, 15 * M);
+  assert.deepEqual(d.errors, []);
+});

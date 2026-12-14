@@ -1,5 +1,6 @@
 import { ReviewCalendar } from "./calendar.ts";
 import { weeklyLongest } from "./stats.ts";
+import { activeOn } from "./habit-day.ts";
 import { Report } from "./board.ts";
 import type Daylight from "./main.ts";
 import {
@@ -31,6 +32,7 @@ import {
   habitEditor,
   preferences,
   weatherEditor,
+  backfillFocus,
 } from "./modals.ts";
 import { condition } from "./weather.ts";
 
@@ -50,6 +52,7 @@ export class Dashboard {
   private taskChange?: string;
   private lastBoard?: boolean;
   private marked?: string;
+  private weekAnchor?: string;
   private clockText?: HTMLElement;
   private ring?: SVGCircleElement;
   constructor(root: HTMLElement, p: Daylight) {
@@ -78,6 +81,17 @@ export class Dashboard {
   openReport() {
     this.switchBoard(true);
     this.root.querySelector(".dh-habits")?.scrollIntoView({ block: "start" });
+  }
+  range() {
+    const dates = this.calendar.range();
+    return this.weekAnchor ? [...dates, this.weekAnchor, shift(this.weekAnchor, 6)] : dates;
+  }
+  private goWeek(anchor?: string) {
+    this.weekAnchor = anchor;
+    this.render();
+    void this.p.updateRange().then(() => {
+      if (this.p.views.has(this)) this.render();
+    });
   }
   render() {
     const r = this.root;
@@ -288,6 +302,7 @@ export class Dashboard {
         "rotate-ccw",
         true,
       ).disabled = !p.busy;
+    btn(controls, "补记专注", () => backfillFocus(p), "dh-soft dh-square", "history", true);
   }
   private todos(parent: HTMLElement) {
     const p = this.p;
@@ -451,8 +466,25 @@ export class Dashboard {
       head = box(card, "dh-heading");
     const title = box(head, "dh-title");
     el(title, "h2", "", this.board ? "统计看板" : "习惯");
-    const start = weekStart(key());
-    if (!this.board) el(title, "span", "dh-muted", md(start) + " – " + md(shift(start, 6)));
+    const start = this.weekAnchor ?? weekStart(key());
+    if (!this.board) {
+      el(title, "span", "dh-muted", md(start) + " – " + md(shift(start, 6)));
+      const nav = box(title, "dh-week-nav");
+      btn(nav, "上一周", () => this.goWeek(shift(start, -7)), "dh-square", "chevron-left", true);
+      if (this.weekAnchor) btn(nav, "本周", () => this.goWeek(), "dh-today");
+      const forward = btn(
+        nav,
+        "下一周",
+        () => {
+          const next = shift(start, 7);
+          this.goWeek(next >= weekStart(key()) ? undefined : next);
+        },
+        "dh-square",
+        "chevron-right",
+        true,
+      );
+      forward.disabled = start >= weekStart(key());
+    }
     const tools = box(head, "dh-tools"),
       switcher = box(tools, "dh-segment");
     for (const [i, label] of ["周视图", "看板"].entries()) {
@@ -500,8 +532,7 @@ export class Dashboard {
     return b;
   }
   private change(h: Habit, k: string, state: Stage) {
-    const now = key();
-    if (k > now || k < weekStart(now)) return;
+    if (k > key()) return;
     if (state === 2 && !this.board) this.marked = k + "-" + h.id;
     this.p.history.check(k, h.id, state);
   }
@@ -509,6 +540,27 @@ export class Dashboard {
     const grid = box(card, "dh-week"),
       today = key(),
       data = this.p.data;
+    if (this.p.look === "android") {
+      let origin: Touch | undefined;
+      grid.ontouchstart = (e) => {
+        origin = e.touches.length === 1 ? e.touches[0] : undefined;
+      };
+      grid.ontouchcancel = () => {
+        origin = undefined;
+      };
+      grid.ontouchend = (e) => {
+        if (!origin) return;
+        const dx = e.changedTouches[0].clientX - origin.clientX,
+          dy = e.changedTouches[0].clientY - origin.clientY;
+        origin = undefined;
+        if (Math.abs(dx) <= 48 || Math.abs(dx) <= Math.abs(dy) * 1.6) return;
+        if (dx > 0) this.goWeek(shift(start, -7));
+        else {
+          const next = shift(start, 7);
+          if (next < weekStart(key())) this.goWeek(next);
+        }
+      };
+    }
     box(grid, "dh-col", "每日打卡");
     const dates = Array.from({ length: 7 }, (_, i) => shift(start, i));
     dates.forEach((k, i) => {
@@ -516,7 +568,7 @@ export class Dashboard {
       label.title = md(k);
       if (k === today) label.setAttribute("aria-current", "date");
     });
-    box(grid, "dh-col dh-tail", "周最长").title = "本周最长连续打卡天数（周一至周日）";
+    box(grid, "dh-col dh-tail", "周最长").title = "所示周最长连续打卡天数（周一至周日）";
     for (const h of this.habits) {
       this.habit(grid, h);
       for (const k of dates) {
@@ -533,7 +585,7 @@ export class Dashboard {
           b.classList.add("dh-just-marked");
           this.marked = undefined;
         }
-        b.disabled = k > today;
+        b.disabled = k > today || (!done && !activeOn(h, data.habitTimeline[h.id], k));
         b.dataset.stage = done ? "2" : "0";
         b.setAttribute("aria-pressed", String(done));
       }

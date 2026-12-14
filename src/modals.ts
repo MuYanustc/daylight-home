@@ -5,16 +5,19 @@ import {
   type Habit,
   type Todo,
   type Look,
+  type Timer,
   fresh,
   icons,
   duration,
   elapsed,
   key,
+  date,
   pad,
   taskTime,
   reminderText,
   visibleTodos,
 } from "./model.ts";
+import { uid } from "./journal.ts";
 import { searchCities } from "./weather.ts";
 import { el, btn, box } from "./dom.ts";
 
@@ -545,6 +548,68 @@ export function pickTask(p: Daylight) {
   input.onkeydown = (e) => {
     if (e.key === "Enter" && !e.isComposing) create();
   };
+}
+export function backfillFocus(p: Daylight) {
+  const m = modal(p, "补记专注"),
+    root = m.contentEl,
+    today = key();
+  const dayRow = el(root, "label", "dh-option");
+  el(dayRow, "span", "", "日期");
+  const dayField = el(dayRow, "input", "dh-name");
+  dayField.type = "date";
+  dayField.value = today;
+  dayField.max = today;
+  dayField.setAttribute("aria-label", "补记日期");
+  const timeRow = el(root, "label", "dh-option");
+  el(timeRow, "span", "", "时长（分钟）");
+  const minutes = el(timeRow, "input", "dh-name");
+  minutes.type = "number";
+  minutes.min = "10";
+  minutes.max = "1440";
+  minutes.value = "25";
+  minutes.setAttribute("aria-label", "补记时长（分钟）");
+  const quick = box(root, "dh-choices");
+  for (const n of [25, 45, 60, 90])
+    btn(quick, n + " 分钟", () => (minutes.value = String(n)), "dh-soft");
+  const taskRow = el(root, "label", "dh-option");
+  el(taskRow, "span", "", "关联待办");
+  const task = el(taskRow, "select", "dropdown");
+  el(task, "option", "", "自由专注").value = "";
+  for (const t of visibleTodos(p.data.todos).filter((t) => !t.completed))
+    el(task, "option", "", t.title).value = t.id;
+  box(root, "dh-muted", "补记计入所选日期的专注时长，不增加番茄轮数，满 10 分钟才能保存。");
+  const error = box(root, "dh-sync-alert");
+  const row = box(root, "dh-actions");
+  const save = () => {
+    const day = dayField.value;
+    if (
+      !/^\d{4}-\d\d-\d\d$/.test(day) ||
+      day < "1900-01-01" ||
+      key(date(day)) !== day ||
+      day > today
+    ) {
+      error.textContent = "请选择今天或更早的日期";
+      return;
+    }
+    const value = Number(minutes.value);
+    if (!Number.isInteger(value) || value < 10 || value > 1440) {
+      error.textContent = "时长需在 10 到 1440 分钟之间";
+      return;
+    }
+    const t: Timer = {
+      mode: "free",
+      start: null,
+      limit: 0,
+      parts: { [day]: value * 60000 },
+      taskId: task.value || undefined,
+    };
+    p.history.saveFocus(uid(), t);
+    p.pinMonth(day);
+    new Notice("已补记 " + duration(value * 60000) + "专注");
+    m.close();
+  };
+  btn(row, "取消", () => m.close());
+  btn(row, "保存", save, "dh-primary");
 }
 export function pickReminder(p: Daylight, at: number | undefined, save: (at?: number) => void) {
   const m = modal(p, "设置提醒");

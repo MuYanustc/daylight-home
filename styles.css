@@ -355,6 +355,15 @@
   color: var(--dh-accent);
   padding-inline: 7px;
 }
+.dh-week-nav {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.dh-week-nav button.dh-today {
+  color: var(--dh-accent);
+  padding-inline: 7px;
+}
 .dh-weekdays,
 .dh-grid {
   display: grid;
@@ -705,6 +714,9 @@
     grid-template-columns: minmax(56px, 2fr) repeat(7, 1fr);
   }
   .dh-calendar .dh-arrows {
+    --dh-touch: 32px;
+  }
+  .dh-week-nav {
     --dh-touch: 32px;
   }
   .dh-page .dh-details button.dh-weather {

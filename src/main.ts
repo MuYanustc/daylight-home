@@ -29,7 +29,7 @@ import { History, uid, historyFile } from "./journal.ts";
 import { Dashboard } from "./view.ts";
 import { Alerts } from "./alerts.ts";
 import { quickMemo } from "./memos.ts";
-import { settings, confirmReset, confirmSwitch } from "./modals.ts";
+import { settings, confirmReset, confirmSwitch, backfillFocus } from "./modals.ts";
 
 const VIEW = "daylight-home",
   TIMER = VIEW + "-timer",
@@ -61,11 +61,21 @@ export default class Daylight extends Plugin {
   private nextScan = Infinity;
   private forceScan = false;
   private fullReaders = 0;
+  private pinnedMonths = new Set<string>();
+  // Backfilled months stay loaded even when no view shows them anymore.
+  pinMonth(k: string) {
+    const month = k.slice(0, 7);
+    if (this.pinnedMonths.has(month)) return;
+    this.pinnedMonths.add(month);
+    void this.updateRange();
+  }
   updateRange() {
     if (this.disposed) return Promise.resolve();
     const views = [...this.views];
     return this.history.setRange(
-      this.fullReaders || views.some((v) => v.board) ? null : views.flatMap((v) => v.calendar.range()),
+      this.fullReaders || views.some((v) => v.board)
+        ? null
+        : [...this.pinnedMonths, ...views.flatMap((v) => v.range())],
     );
   }
   async fullHistory() {
@@ -171,6 +181,7 @@ export default class Daylight extends Plugin {
     this.addCommand({ id: "open-home", name: "打开主页", callback: () => void this.open() });
     this.addCommand({ id: "show-stats", name: "打开统计看板", callback: () => void this.open(true) });
     this.addCommand({ id: "toggle-clock", name: "开始或暂停计时", callback: () => this.toggle() });
+    this.addCommand({ id: "backfill-focus", name: "补记专注", callback: () => backfillFocus(this) });
     this.addCommand({
       id: "save-session",
       name: "结束并保存专注",
