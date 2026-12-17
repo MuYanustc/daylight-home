@@ -31,6 +31,17 @@ try {
     await p.getByLabel("习惯名称").fill("晨间散步与每日阅读·很长的习惯名称测试");
     await noScroll();
     await tap("保存");
+    // Obsidian's floating toolbar can cover the bottom of the scroll view.
+    const clearance = await p.locator(".dh-host").evaluate((host) => {
+      const height = host.style.height;
+      host.style.height = "600px";
+      host.scrollTop = host.scrollHeight;
+      const gap =
+        host.getBoundingClientRect().bottom - host.querySelector(".dh-habits").getBoundingClientRect().bottom;
+      host.style.height = height;
+      return gap;
+    });
+    assert.ok(clearance >= 80, `Only ${clearance}px below habits at ${width}px`);
     await tap("看板");
     await noScroll();
     await tap("近 7 天");

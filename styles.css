@@ -82,6 +82,10 @@
   padding: clamp(16px, 3.6cqw, 40px);
   padding-bottom: calc(36px + env(safe-area-inset-bottom, 0px));
 }
+/* Let the last card scroll above Obsidian's floating Android toolbar. */
+.dh-host > .dh-page.dh-android {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
 .dh-page :is(h1, h2),
 .dh-options :is(h1, h2) {
   margin: 0;
