@@ -1,4 +1,4 @@
-# Daylight 主页 · 0.5.4
+# Daylight 主页 · 0.5.5
 
 适用于 Obsidian 1.8.7 及以上。以独立标签页展示当天的专注、待办、习惯与日历。启用 Cupertino 可沿用它的配色和阴影，其他主题也能使用。无需 Dataview、Templater 或额外的看板插件。
 
@@ -125,3 +125,5 @@ git push origin refs/tags/X.Y.Z
 - [Obsidian Skills](https://github.com/obsidianmd/obsidian-skills) 的 CLI 工作流可用于进一步调试，插件运行不依赖它。
 - [Open-Meteo 城市查询](https://open-meteo.com/en/docs/geocoding-api) 与 [天气接口](https://open-meteo.com/en/docs)
 - 正式插件使用 Obsidian 的图标接口。离线预览中嵌入的 Lucide 图标附带原许可证。
+
+[![Powered by Alma](https://img.shields.io/badge/Powered%20by-Alma-black)](https://alma.now)

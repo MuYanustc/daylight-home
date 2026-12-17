@@ -1,7 +1,7 @@
 {
   "id": "daylight-home",
   "name": "Daylight 主页",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "minAppVersion": "1.8.7",
   "description": "在主页计时、管理待办和打卡，查看专注趋势、习惯连续天数和年度热力图，通过库内文件同步历史。",
   "author": "Muyan",
